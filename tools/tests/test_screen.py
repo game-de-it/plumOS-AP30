@@ -12,10 +12,11 @@ SIM = ROOT / "build/host/ap30-sim"
 pytestmark = pytest.mark.skipif(not SIM.is_file(), reason="host build not present (cmake --preset host)")
 
 SCRIPT = """
-key DOWN
 key RIGHT
 key RIGHT
-key A
+key RIGHT
+key RIGHT
+key A 200
 key DOWN
 key DOWN
 key A

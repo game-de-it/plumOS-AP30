@@ -112,17 +112,9 @@ struct minigb_apu_ctx {
 	uint8_t audio_mem[AUDIO_MEM_SIZE];
 };
 
-/**
- * Fill allocated buffer "stream" with AUDIO_SAMPLES_TOTAL number of 16-bit
- * signed samples (native endian order) in stereo interleaved format.
- * Each call corresponds to the time taken for each VSYNC in the Game Boy.
- *
- * \param ctx Library context. Must be initialised with audio_init().
- * \param stream Allocated pointer to store audio samples. Must be at least
- *		AUDIO_SAMPLES_TOTAL in size.
- */
+/* Fill stream with frames * 2 interleaved samples at AUDIO_SAMPLE_RATE. */
 void minigb_apu_audio_callback(struct minigb_apu_ctx *ctx,
-		audio_sample_t *stream);
+		audio_sample_t *stream, unsigned frames);
 
 /**
  * Read audio register at given address "addr".

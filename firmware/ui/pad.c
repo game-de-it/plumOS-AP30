@@ -8,6 +8,7 @@
 #include "bt_link.h"
 #include "btui.h"
 #include "lcd.h"
+#include "theme.h"
 
 #define DEPTH 6
 #define EDGE  (lcd_corner_inset(13) + 14) /* the top bar's first and last column, clear of the bezel's corners */
@@ -200,7 +201,7 @@ void pad_paint_top(lv_layer_t *l, const char *left)
     int x = EDGE, right = LCD_W - EDGE;
     const struct bt_status *bt = app_bt ? bt_get() : 0;
 
-    pad_fill(l, 0, 0, LCD_W, PAD_BAR, P_BAR, 0);
+    pad_fill(l, 0, 0, LCD_W, PAD_BAR, pad_visible() && depth == 1 ? P_BAR : ui_colours()->bar, 0);
     /* from the right: the battery, the volume, the Bluetooth mark */
     if (batt_pct >= 0) {
         int bx = right - 18, fill = 13 * batt_pct / 100;
@@ -273,7 +274,7 @@ void pad_paint_keys(lv_layer_t *l, const struct pad_hints *hints, const char *me
     struct pad_hints h = *hints;
     int cy = PAD_BOTTOM + 16, x0, room, gap = 10, x = 0, n, spare;
 
-    pad_fill(l, 0, PAD_BOTTOM, LCD_W, PAD_BAR, P_BAR, 0);
+    pad_fill(l, 0, PAD_BOTTOM, LCD_W, PAD_BAR, pad_visible() && depth == 1 ? P_BAR : ui_colours()->bar, 0);
     if (message && message[0]) {
         pad_text(l, &ap30_font_14, P_TEXT, EDGE, cy - lv_font_get_line_height(&ap30_font_14) / 2, LCD_W - 2 * EDGE, message,
                  LV_TEXT_ALIGN_CENTER);
@@ -313,8 +314,11 @@ static void paint(lv_event_t *e)
     const lv_area_t *c = &l->_clip_area;
     if (c->y1 < PAD_TOP)
         pad_paint_top(l, 0);
-    if (c->y2 >= PAD_TOP && c->y1 < PAD_BOTTOM && depth && stack[depth - 1]->paint)
+    if (c->y2 >= PAD_TOP && c->y1 < PAD_BOTTOM && depth && stack[depth - 1]->paint) {
+        if (depth > 1)
+            pad_fill(l, 0, PAD_TOP, LCD_W, PAD_BOTTOM - PAD_TOP, ui_colours()->bg, 0);
         stack[depth - 1]->paint(l);
+    }
     if (c->y2 >= PAD_BOTTOM) {
         struct pad_hints h = { 0, 0, 0, 0 };
         if (depth && stack[depth - 1]->hints)
@@ -372,6 +376,14 @@ void pad_redraw(void)
     for (unsigned i = 0; i < sizeof also / sizeof also[0]; i++)
         if (also[i])
             also[i]();
+}
+
+void pad_redraw_area(int x1, int y1, int x2, int y2)
+{
+    if (canvas) {
+        lv_area_t area = {x1, y1, x2, y2};
+        lv_obj_invalidate_area(canvas, &area);
+    }
 }
 
 int pad_push(const struct pad_page *p)

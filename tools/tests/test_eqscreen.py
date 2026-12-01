@@ -13,8 +13,8 @@ SIM = ROOT / "build/host/ap30-sim"
 TOOL = ROOT / "build/host/ap30-lib"
 pytestmark = pytest.mark.skipif(not SIM.is_file(), reason="host build not present (cmake --preset host)")
 
-TILE = "key DOWN\nkey RIGHT\n"              # Home: down to the small tiles, right once: the equaliser's
-OPEN = TILE + "key A\nwait 100\n"
+TILE = "key RIGHT\n" * 3
+OPEN = TILE + "key A 200\n"
 NAMES = ["Off", "Bass", "More bass", "Treble", "Bass and treble", "Voice", "Soft", "Car", "My own"]
 
 
@@ -34,8 +34,8 @@ def given(block):
 
 
 def test_presets_in_turn(tmp_path):
-    out = sim(tmp_path, TILE + "text\neq\nkey A\nwait 100\ntext\n" + "key RIGHT\ntext\neq\n" * 9 + "key LEFT\ntext\n")
-    assert any("mark on Equaliser" in x for x in labels(out[0]))
+    out = sim(tmp_path, TILE + "text\neq\nkey A 200\ntext\n" + "key RIGHT\ntext\neq\n" * 9 + "key LEFT\ntext\n")
+    assert any("at Equaliser" in x for x in labels(out[0]))
     assert given(out[1]) == (1, [])                             # at the start: the settings' curve, none
     assert labels(out[2]) == ["Equaliser", "<  Off  >", "Nothing is changed", "Left/Right curve   B back"]
     for i in range(1, 10):
@@ -70,7 +70,7 @@ def test_own_curve(tmp_path):
     assert "A bands" in labels(out[6])[3]                       # B closed the bands, not the screen
     assert labels(out[7])[1] == "<  Car  >"                     # and Left is a preset again
     assert labels(out[8])[1] == "<  My own  >" and given(out[9])[1] == bands   # the curve was kept meanwhile
-    assert any("mark on Equaliser" in x for x in labels(out[10]))   # back on Home
+    assert any("at Equaliser" in x for x in labels(out[10]))   # back on Home
 
 
 def test_kept_and_memory(tmp_path):
@@ -87,7 +87,7 @@ def test_kept_and_memory(tmp_path):
     assert labels(out[1])[1] == "<  Soft  >"
 
     # shown and left twenty times, with the play screen visited between: nothing is lost
-    out = sim(tmp_path, TILE + "mem\n" + "key A\nwait 100\nkey RIGHT\nkey B\n" * 20 + "mem\nkey A\nwait 100\nmem\n")
+    out = sim(tmp_path, TILE + "mem\n" + "key A 200\nkey RIGHT\nkey B\n" * 20 + "mem\nkey A 200\nmem\n")
     free = [int(re.search(r"free (\d+)", b[0])[1]) for b in out[:3]]
     assert abs(free[1] - free[0]) <= 64 and free[0] - free[2] < 4000
 

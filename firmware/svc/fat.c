@@ -458,12 +458,12 @@ static void utf16_to_utf8(const uint16_t *u, int n, char *out, int max)
 
 static uint32_t dir[128];
 static uint16_t lfn[20 * 13 + 1];
-static struct fat_dirent d;
 
 static int fat32_list(const struct fat_vol *v, int vi, uint32_t cluster,
                       int (*fn)(const struct fat_dirent *e, void *ctx), void *ctx)
 {
     static const uint8_t pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+    struct fat_dirent d;
     int lfn_seq = 0, lfn_len = 0;
     uint8_t lfn_ck = 0;
 
@@ -552,6 +552,7 @@ static int fat32_list(const struct fat_vol *v, int vi, uint32_t cluster,
 static int exfat_list(const struct fat_vol *v, int vi, uint32_t cluster, int contig, uint32_t size,
                       int (*fn)(const struct fat_dirent *e, void *ctx), void *ctx)
 {
+    struct fat_dirent d;
     uint32_t left = 0, got = 0, name_len = 0, attr = 0, mtime = 0, first = 0, len_lo = 0,
              big = 0, flags = 0, stream = 0, bytes = 0;
 

@@ -13,7 +13,8 @@ SIM = ROOT / "build/host/ap30-sim"
 TOOL = ROOT / "build/host/ap30-lib"
 pytestmark = pytest.mark.skipif(not SIM.is_file(), reason="host build not present (cmake --preset host)")
 
-OPEN = "key DOWN\nkey A\n"                    # Home: the mark down to the Bluetooth tile, A opens its list
+WALK = "key RIGHT\n" * 2
+OPEN = WALK + "key A 200\n"
 ON = OPEN + "key A\nwait 2000\n"
 SEARCH = ON + "key DOWN\nkey A\nwait 6500\n"    # the three devices have answered
 
@@ -39,18 +40,17 @@ def state(block):
 
 
 def test_home_tile_and_off(tmp_path):
-    # Home's Bluetooth tile says what B does there; the list is off until switched on
-    out = sim(tmp_path, "key DOWN\npad\nkey A\ntext\nbt state\n")
-    assert "mark on Bluetooth" in out[0][0] and "A=Open B=Switch on" in out[0][0]
+    # Jump into Bluetooth; its on/off controls live inside the page.
+    out = sim(tmp_path, WALK + "pad\nkey A 200\ntext\nbt state\n")
+    assert "at Bluetooth" in out[0][0] and "A=Jump B=-" in out[0][0]
     assert rows(out[1]) == ["Bluetooth", "Off"]
     assert state(out[2])[0] == "Off" and state(out[2])[2] == []
 
 
-def test_home_tile_switches_it(tmp_path):
-    # B on the tile: on (the top bar's mark follows), and off again
-    out = sim(tmp_path, "key DOWN\nkey B\nwait 2500\nbt state\npad\nkey B\nwait 300\nbt state\npad\n")
-    assert state(out[0])[0] == "Ready" and "B=Switch off" in out[1][0]
-    assert state(out[2])[0] == "Off" and "B=Switch on" in out[3][0]
+def test_b_returns_without_switching_bluetooth(tmp_path):
+    out = sim(tmp_path, ON + "key B\nbt state\npad\nkey B\nbt state\npad\n")
+    assert state(out[0])[0] == state(out[2])[0] == "Ready"
+    assert "at Bluetooth" in out[1][0] and "at Bluetooth" in out[3][0]
 
 
 def test_search_and_connect(tmp_path):
@@ -98,8 +98,8 @@ def test_remote_keys_drive_the_player(tmp_path):
     subprocess.run([TOOL, "build", img], check=True, capture_output=True)
     # Home: Music, the first artist, its album, the first song plays; B three times: Home again.
     # Then the Bluetooth tile: its list, on, search, the first device found
-    play = "key A\nkey A\nkey A\nwait 500\nkey B\nkey B\nkey B\n"
-    bt = "key DOWN\nkey A\nkey A\nwait 2000\nkey DOWN\nkey A\nwait 6500\nkey DOWN\nkey A\nwait 6000\n"
+    play = "key A 200\nkey A\nkey A\nkey A\nwait 500\nkey B\nkey B\nkey B\nkey B\n"
+    bt = SEARCH + "key DOWN\nkey A\nwait 6000\n"
     out = sim(tmp_path, play + bt + "bt state\nbt CP\nwait 1000\npad\nbt state\nbt CC\nwait 1000\npad\nbt state\n"
               "bt CB\nwait 1000\npad\nbt CU\nwait 500\ntext\nbt state\n", "--int", "int.img", "--rw")
     st, f, sent = state(out[0])

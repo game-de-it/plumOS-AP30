@@ -7,9 +7,96 @@
  * when the mark moves and kept; painting only draws what is kept. */
 #include "music.h"
 #include "app.h"
+#include "favs.h"
 #include "library.h"
 #include "libview.h"
 #include "pad.h"
+#include "settings.h"
+#include "theme.h"
+
+static unsigned menu_selected;
+enum { MUSIC_BROWSE, MUSIC_FAVOURITES, MUSIC_SHUFFLE, MUSIC_DIRECTORY, MUSIC_ACTIONS };
+static const struct {
+    const char *label;
+    enum ui_glyph glyph;
+    void (*open)(void);
+} menu_items[MUSIC_ACTIONS] = {
+    [MUSIC_BROWSE] = {0, UI_DISC, app_open_browse},
+    [MUSIC_FAVOURITES] = {"Favourites", UI_HEART, app_open_favourites},
+    [MUSIC_SHUFFLE] = {"Shuffle all", UI_SHUFFLE, app_shuffle_all},
+    [MUSIC_DIRECTORY] = {"Directory", UI_FOLDER, app_open_directory},
+};
+
+static unsigned menu_count(void)
+{
+    return MUSIC_ACTIONS - app_browse_by_directory();
+}
+
+static unsigned menu_item(unsigned row)
+{
+    return row == MUSIC_BROWSE && app_browse_by_directory() ? MUSIC_DIRECTORY : row;
+}
+
+static const char *menu_label(unsigned item)
+{
+    return item == MUSIC_BROWSE ? app_browse_name() : menu_items[item].label;
+}
+
+static void menu_paint(lv_layer_t *l)
+{
+    const int start = PAD_TOP + 32;
+    int y = start;
+    ui_heading(l, "Music", UI_MUSIC);
+    for (unsigned row = 0; row < menu_count(); row++) {
+        unsigned item = menu_item(row);
+        bool active = row == menu_selected;
+        char songs[24];
+        const char *metadata = item == MUSIC_DIRECTORY ? "Internal / SD" : "All songs";
+        if (item == MUSIC_BROWSE || item == MUSIC_FAVOURITES) {
+            lv_snprintf(songs, sizeof songs, "%u songs", (unsigned)(item == MUSIC_FAVOURITES ? favs_count() : app_song_count()));
+            metadata = songs;
+        }
+        int h = 28 + (active && settings.theme == THEME_BRICK ? 16 : 0);
+        ui_row(l, y, h - 3, menu_items[item].glyph, active, menu_label(item), metadata);
+        y += h;
+        if (active && settings.theme == THEME_WORKSHOP)
+            ui_details(l, start, PAD_BOTTOM - start - 4, menu_items[item].glyph, menu_label(item), metadata);
+    }
+}
+
+static int menu_key(uint32_t key)
+{
+    unsigned n = menu_count();
+    switch (key) {
+    case LV_KEY_UP: menu_selected = (menu_selected + n - 1) % n; break;
+    case LV_KEY_DOWN: menu_selected = (menu_selected + 1) % n; break;
+    case LV_KEY_ENTER: menu_items[menu_item(menu_selected)].open(); return 1;
+    default: return 0;
+    }
+    pad_redraw();
+    return 1;
+}
+
+static void menu_hints(struct pad_hints *h)
+{
+    h->a = "Open";
+    h->b = "Back";
+}
+
+static void menu_describe(char *out, uint32_t max)
+{
+    lv_snprintf(out, max, "Music: %s / Favourites / Shuffle all%s; selected %s",
+                menu_label(menu_item(0)), app_browse_by_directory() ? "" : " / Directory",
+                menu_label(menu_item(menu_selected)));
+}
+
+static const struct pad_page menu = {"music", menu_paint, menu_key, menu_hints, menu_describe, 0};
+
+void music_open_menu(void)
+{
+    menu_selected = 0;
+    pad_push(&menu);
+}
 
 /* ---- artists ---- */
 #define AROWS 5
@@ -107,7 +194,7 @@ static void a_letter(int dir)
 static void a_paint(lv_layer_t *l)
 {
     char s[24];
-    pad_fill(l, 0, PAD_TOP, 68, PAD_BOTTOM - PAD_TOP, P_BAR, 0);
+    pad_fill(l, 0, PAD_TOP, 68, PAD_BOTTOM - PAD_TOP, ui_colours()->bar, 0);
     /* the initial before, this one between two arrows (Left and Right step it), the one after */
     pad_text(l, &ap30_font_14, 0x5e626d, 14, PAD_TOP + 42, 40, aprev, LV_TEXT_ALIGN_CENTER);
     pad_text(l, &ap30_font_20, P_ACCENT, 14, PAD_TOP + 70, 40, aletter, LV_TEXT_ALIGN_CENTER);
@@ -127,7 +214,7 @@ static void a_paint(lv_layer_t *l)
     for (uint32_t r = 0; r < AROWS && atop + r < an; r++) {
         int y = AY + (int)r * AH, here = atop + r == asel;
         if (here) {
-            pad_fill(l, AX, y, AW, AH - 1, P_ACCENT, 8);
+            pad_fill(l, AX, y, AW, AH - 1, UI_MARK, 5);
             lv_snprintf(s, sizeof s, a_albums == 1 ? "%u album" : "%u albums", (unsigned)a_albums);
             pad_text(l, &ap30_font_12, P_ON_ACC, AX + AW - 70, y + 6, 62, s, LV_TEXT_ALIGN_RIGHT);
         }
@@ -284,12 +371,12 @@ static void l_load(void)
 static void al_paint(lv_layer_t *l)
 {
     char s[24];
-    pad_fill(l, 0, PAD_TOP, LW, PAD_BOTTOM - PAD_TOP, P_BAR, 0);
+    pad_fill(l, 0, PAD_TOP, LW, PAD_BOTTOM - PAD_TOP, ui_colours()->bar, 0);
     pad_text(l, &ap30_font_12, P_DIM, 14, PAD_TOP + 4, LW - 20, al_name, LV_TEXT_ALIGN_LEFT);
     for (uint32_t r = 0; r < LROWS && ltop + r < ln; r++) {
         int y = LY + (int)r * LH, here = ltop + r == lsel;
         if (here)
-            pad_fill(l, 8, y, LW - 14, LH - 2, P_ACCENT, 7);
+            pad_fill(l, 8, y, LW - 14, LH - 2, UI_MARK, 5);
         if (here && lyear[r]) {
             lv_snprintf(s, sizeof s, "%u", (unsigned)lyear[r]);
             pad_text(l, &ap30_font_12, P_ON_ACC, 14, y, LW - 26, lname[r], LV_TEXT_ALIGN_LEFT);

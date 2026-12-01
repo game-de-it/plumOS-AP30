@@ -29,6 +29,9 @@ struct gbe_host {
 /* 0, or < 0: -1 the header cannot be read, -2 a cartridge type the core does not know,
  * -3 a bad header checksum, -4 its save RAM is larger than GBE_SRAM_MAX */
 int gbe_start(const struct gbe_host *h);
+/* Load a cartridge that fits in the cache. Returns banks loaded, 0 if too large,
+ * or -1 on a read error. Call after gbe_start() and before the first frame. */
+int gbe_preload_rom(uint32_t bytes);
 void gbe_frame(uint8_t keys, int draw);         /* one frame; draw 0: emulated, not drawn */
 /* The sound of the frame just run: GBE_AUDIO_FRAMES stereo frames (left, right) at GBE_RATE.
  * Call it once after each gbe_frame(), or not at all (no sound: nothing is computed). One
@@ -36,6 +39,7 @@ void gbe_frame(uint8_t keys, int draw);         /* one frame; draw 0: emulated, 
 #define GBE_RATE 44100
 #define GBE_AUDIO_FRAMES 738
 void gbe_audio(int16_t *out);
+void gbe_audio_samples(int16_t *out, unsigned frames);   /* writes frames * 2 samples */
 const char *gbe_title(void);
 int gbe_is_color(void);
 
@@ -50,6 +54,7 @@ int gbe_sram_changed(void);                     /* written since the last call *
  * file ends early or is damaged, the machine is in pieces: gbe_start() again. */
 typedef int (*gbe_io)(void *ctx, void *buf, uint32_t n);
 int gbe_state_save(gbe_io write, void *ctx);
+int gbe_state_check(gbe_io read, void *ctx);
 int gbe_state_load(gbe_io read, void *ctx);
 
 extern uint32_t gbe_bank_loads, gbe_bank_hits;  /* the cache at work */

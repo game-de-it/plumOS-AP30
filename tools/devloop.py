@@ -34,7 +34,7 @@ def read_log(dev):
     s = 0
     for b in text:
         s = (s * 31 + b) & 0xFFFFFFFF
-    return (text.decode("ascii", "replace") + ("" if s == want else "\n[checksum mismatch]\n")
+    return (text.decode("utf-8", "replace") + ("" if s == want else "\n[checksum mismatch]\n")
             + ("[the application started after this did not write its log]\n" if cut else ""))
 
 

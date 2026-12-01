@@ -912,6 +912,12 @@ struct gb_s
 #define IO_STAT_MODE_LCD_DRAW		3
 #define IO_STAT_MODE_VBLANK_OR_TRANSFER_MASK 0x1
 
+#ifndef WALNUT_ROM_READ
+#define WALNUT_ROM_READ(g, address) ((g)->gb_rom_read((g), (address)))
+#define WALNUT_ROM_READ16(g, address) ((g)->gb_rom_read_16bit((g), (address)))
+#define WALNUT_ROM_READ32(g, address) ((g)->gb_rom_read_32bit((g), (address)))
+#endif
+
 #if WALNUT_GB_16BIT_ALIGNED
 uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
 {
@@ -931,7 +937,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x1:
         case 0x2:
         case 0x3:
-            return gb->gb_rom_read_16bit(gb, addr);
+            return WALNUT_ROM_READ16(gb, addr);
 
         // --- Switchable ROM banks (0x4000–0x7FFF)
         case 0x4:
@@ -940,7 +946,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x7:
         {
             uint32_t bank_offset = (gb->selected_rom_bank - 1) * ROM_BANK_SIZE;
-            return gb->gb_rom_read_16bit(gb, addr + bank_offset);
+            return WALNUT_ROM_READ16(gb, addr + bank_offset);
         }
 
         // --- VRAM (0x8000–0x9FFF)
@@ -1062,7 +1068,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x1:
         case 0x2:
         case 0x3:
-            return gb->gb_rom_read_16bit(gb,addr);
+            return WALNUT_ROM_READ16(gb, addr);
 
         // --- Switchable ROM banks (0x4000–0x7FFF)
         case 0x4:
@@ -1071,7 +1077,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x7:
         {
             uint32_t bank_offset = (gb->selected_rom_bank - 1) * ROM_BANK_SIZE;
-            return gb->gb_rom_read_16bit(gb,addr + bank_offset);
+            return WALNUT_ROM_READ16(gb, addr + bank_offset);
         }
 
         // --- VRAM (0x8000–0x9FFF)
@@ -1214,7 +1220,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
         case 0x1:
         case 0x2:
         case 0x3:
-            return gb->gb_rom_read_32bit(gb, addr);
+            return WALNUT_ROM_READ32(gb, addr);
 
         // --- Switchable ROM banks
         case 0x4:
@@ -1223,7 +1229,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
         case 0x7:
         {
             uint32_t bank_offset = (gb->selected_rom_bank - 1) * ROM_BANK_SIZE;
-            return gb->gb_rom_read_32bit(gb, addr + bank_offset);
+            return WALNUT_ROM_READ32(gb, addr + bank_offset);
         }
 
         // --- VRAM
@@ -1380,7 +1386,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
         case 0x1:
         case 0x2:
         case 0x3:
-            return gb->gb_rom_read_32bit(gb,addr);
+            return WALNUT_ROM_READ32(gb, addr);
 
         // --- Switchable ROM banks (0x4000–0x7FFF)
         case 0x4:
@@ -1389,7 +1395,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
         case 0x7:
         {
             uint32_t bank_offset = (gb->selected_rom_bank - 1) * ROM_BANK_SIZE;
-            return gb->gb_rom_read_32bit(gb,addr + bank_offset);
+            return WALNUT_ROM_READ32(gb, addr + bank_offset);
         }
 
         // --- VRAM (0x8000–0x9FFF)
@@ -1524,17 +1530,16 @@ uint8_t __gb_read(struct gb_s *gb, uint16_t addr)
 	case 0x1:
 	case 0x2:
 	case 0x3:
-		return gb->gb_rom_read(gb, addr);
+		return WALNUT_ROM_READ(gb, addr);
 
 	case 0x4:
 	case 0x5:
 	case 0x6:
 	case 0x7:
 		if(gb->mbc == 1 && gb->cart_mode_select)
-			return gb->gb_rom_read(gb,
-					       addr + ((gb->selected_rom_bank & 0x1F) - 1) * ROM_BANK_SIZE);
+			return WALNUT_ROM_READ(gb, addr + ((gb->selected_rom_bank & 0x1F) - 1) * ROM_BANK_SIZE);
 		else
-			return gb->gb_rom_read(gb, addr + (gb->selected_rom_bank - 1) * ROM_BANK_SIZE);
+			return WALNUT_ROM_READ(gb, addr + (gb->selected_rom_bank - 1) * ROM_BANK_SIZE);
 
 	case 0x8:
 	case 0x9:
@@ -3192,6 +3197,11 @@ void __gb_draw_line(struct gb_s *gb)
 /**
  * Internal function used to step the CPU twice (dual fetch/16-bit).
  */
+#ifndef WALNUT_FETCH8
+#define WALNUT_FETCH8(g, address) __gb_read((g), (address))
+#define WALNUT_FETCH16(g, address) __gb_read16((g), (address))
+#endif
+
 static inline void __gb_step_cpu(struct gb_s *gb)
 {
 	uint16_t oppair;
@@ -3272,7 +3282,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	/* Obtain opcode */
 	
-	oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+	oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
 	opcode = (uint8_t)oppair; // auto-truncate
 #if (WALNUT_GB_SAFE_DUALFETCH_DMA || WALNUT_GB_SAFE_DUALFETCH_MBC)
   gb->prefetch_invalid=false;
@@ -3289,7 +3299,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x01: /* LD BC, imm */
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH
     gb->cpu_reg.bc.bytes.c = (uint8_t)(oppair >> 8); // C was already partially loaded in oppair
-    oppair = __gb_read16(gb, gb->cpu_reg.pc.reg + 1); // Read 16-bit immediate starting from PC+1    
+    oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg + 1); // Read 16-bit immediate starting from PC+1
     gb->cpu_reg.bc.bytes.b = (uint8_t)(oppair);// Store lower byte of immediate into B
     gb->cpu_reg.pc.reg += 2;// Increment PC by 2 to skip over the 16-bit immediate
     // Prefetch next opcode from upper byte of read16
@@ -3298,14 +3308,14 @@ static inline void __gb_step_cpu(struct gb_s *gb)
     // Original 8-bit fetch path
     gb->cpu_reg.bc.bytes.c = (uint8_t)(oppair >> 8);
     gb->cpu_reg.pc.reg++;
-    gb->cpu_reg.bc.bytes.b = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.bc.bytes.b = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
 		break;
 	case 0x02: /* LD (BC), A */
 		__gb_write(gb, gb->cpu_reg.bc.reg, gb->cpu_reg.a);	  
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -3329,7 +3339,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x06: /* LD B, imm */
 		gb->cpu_reg.bc.bytes.b = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	case 0x07: /* RLCA */
 		gb->cpu_reg.a = (gb->cpu_reg.a << 1) | (gb->cpu_reg.a >> 7);
@@ -3342,7 +3352,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH
 		uint8_t l = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-    oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+    oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
 		uint8_t h = oppair;
 		uint16_t temp = WALNUT_GB_U8_TO_U16(h, l);
 		__gb_write16(gb,temp,gb->cpu_reg.sp.reg);
@@ -3351,11 +3361,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #else
     uint8_t l = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t temp = WALNUT_GB_U8_TO_U16(h, l);
     __gb_write(gb, temp++, gb->cpu_reg.sp.bytes.p);
     __gb_write(gb, temp, gb->cpu_reg.sp.bytes.s);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
     break;
 	}
@@ -3395,7 +3405,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x0E: /* LD C, imm */
 		gb->cpu_reg.bc.bytes.c = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x0F: /* RRCA */
@@ -3420,20 +3430,20 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH
     gb->cpu_reg.de.bytes.e = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-		oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+		oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
     gb->cpu_reg.de.bytes.d = oppair;
 		opcode = oppair >> 8;
 #else
     gb->cpu_reg.de.bytes.e = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-    gb->cpu_reg.de.bytes.d = __gb_read(gb, gb->cpu_reg.pc.reg++);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.de.bytes.d = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
 		break;
 	case 0x12: /* LD (DE), A */
 		__gb_write(gb, gb->cpu_reg.de.reg, gb->cpu_reg.a);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -3457,7 +3467,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x16: /* LD D, imm */
 		gb->cpu_reg.de.bytes.d = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x17: /* RLA */
@@ -3475,7 +3485,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		int8_t temp = (int8_t) (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
 		gb->cpu_reg.pc.reg += temp;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 	case 0x19: /* ADD HL, DE */
@@ -3512,7 +3522,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x1E: /* LD E, imm */
 		gb->cpu_reg.de.bytes.e =  (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x1F: /* RRA */
@@ -3535,21 +3545,21 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x21: /* LD HL, imm */
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH
 		gb->cpu_reg.hl.bytes.l =(uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-		oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+		oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
     gb->cpu_reg.hl.bytes.h = oppair;
 		opcode = oppair >> 8;
 #else
     gb->cpu_reg.hl.bytes.l =(uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-    gb->cpu_reg.hl.bytes.h = __gb_read(gb, gb->cpu_reg.pc.reg++);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.hl.bytes.h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
 		break;
 
@@ -3557,7 +3567,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.a);
 		gb->cpu_reg.hl.reg++;
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -3581,7 +3591,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x26: /* LD H, imm */
 		gb->cpu_reg.hl.bytes.h =(uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x27: /* DAA */
@@ -3626,7 +3636,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x29: /* ADD HL, HL */
@@ -3662,7 +3672,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x2E: /* LD L, imm */
 		gb->cpu_reg.hl.bytes.l = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	
 	case 0x2F: /* CPL */
@@ -3682,21 +3692,21 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg++;
-    opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+    opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x31: /* LD SP, imm */
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH
 		gb->cpu_reg.sp.bytes.p = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg ++;
-    oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+    oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
 		gb->cpu_reg.sp.bytes.s = oppair; // auto-truncated
 		opcode = oppair >> 8; 
 #else
     gb->cpu_reg.sp.bytes.p = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-    gb->cpu_reg.sp.bytes.s = __gb_read(gb, gb->cpu_reg.pc.reg++);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); 
+    gb->cpu_reg.sp.bytes.s = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif  
 		break;
 
@@ -3704,7 +3714,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.a);
 		gb->cpu_reg.hl.reg--;
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -3736,7 +3746,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x36: /* LD (HL), imm */
 		__gb_write(gb, gb->cpu_reg.hl.reg,(uint8_t)(oppair >> 8));
 		gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x37: /* SCF */
@@ -3756,7 +3766,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x39: /* ADD HL, SP */
@@ -3794,7 +3804,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x3E: /* LD A, imm */
 		gb->cpu_reg.a = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0x3F: /* CCF */
@@ -4041,7 +4051,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x70: /* LD (HL), B */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.bc.bytes.b);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif	
@@ -4050,7 +4060,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x71: /* LD (HL), C */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.bc.bytes.c);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif		
@@ -4059,7 +4069,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x72: /* LD (HL), D */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.de.bytes.d);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -4073,7 +4083,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x74: /* LD (HL), H */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.hl.bytes.h);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -4082,7 +4092,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x75: /* LD (HL), L */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.hl.bytes.l);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif	
@@ -4150,7 +4160,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		inst_cycles = (uint_fast16_t)halt_cycles;
 
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // possibly changes mbc behaviour
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // possibly changes mbc behaviour
 #else
     opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -4161,7 +4171,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x77: /* LD (HL), A */
 		__gb_write(gb, gb->cpu_reg.hl.reg, gb->cpu_reg.a);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // GTA SAFE TEST
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -4546,7 +4556,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #endif
         inst_cycles += 12;
 		}
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xC1: /* POP BC */
@@ -4565,25 +4575,25 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{		// best without 16-bit read when used in first half of dual fetch chain
         uint8_t c = (uint8_t)(oppair >> 8);
 				gb->cpu_reg.pc.reg++;
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 			inst_cycles += 4;
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xC3: /* JP imm */
 		{ // best without 16-bit read when used in first half of dual fetch chain
     uint8_t c = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
-    uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     gb->cpu_reg.pc.bytes.c = c;
     gb->cpu_reg.pc.bytes.p = p;
 		}
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xC4: /* CALL NZ imm */
@@ -4593,7 +4603,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
         uint8_t c, p;
         c = (uint8_t)(oppair >> 8);        // upper byte of immediate
         gb->cpu_reg.pc.reg++;              // advance to low byte
-        p = __gb_read(gb, gb->cpu_reg.pc.reg++); // read low byte
+        p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++); // read low byte
         // Push current PC onto stack
         gb->cpu_reg.sp.reg -= 2;          // reserve space for 2 bytes
         __gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg); 
@@ -4604,7 +4614,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 			uint8_t c, p;
 			c = (uint8_t)(oppair >> 8);
 	    gb->cpu_reg.pc.reg++;
-			p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+			p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 			gb->cpu_reg.pc.bytes.c = c;
@@ -4614,7 +4624,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xC5: /* PUSH BC */
@@ -4633,7 +4643,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		uint8_t val = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
 		WGB_INSTR_ADC_R8(val, 0);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -4641,7 +4651,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0000;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xC8: /* RET Z */
@@ -4656,7 +4666,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
         gb->cpu_reg.pc.bytes.p = __gb_read(gb, gb->cpu_reg.sp.reg++);
 #endif
 			inst_cycles += 12;
-			opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+			opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		}
 		else
 		  opcode=(uint8_t)(oppair >> 8);
@@ -4671,7 +4681,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
     gb->cpu_reg.pc.bytes.c = __gb_read(gb, gb->cpu_reg.sp.reg++);
     gb->cpu_reg.pc.bytes.p = __gb_read(gb, gb->cpu_reg.sp.reg++);
 #endif
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -4680,19 +4690,19 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{
         uint8_t c = (uint8_t)(oppair >> 8);
 				gb->cpu_reg.pc.reg++;
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 			inst_cycles += 4;
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xCB: /* CB INST */
 		inst_cycles = __gb_execute_cb(gb);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); // can cb change pc??? * revise
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg); // can cb change pc??? * revise
 		//opcode = (uint8_t)(oppair >> 8); // things stopped working for megaman, rtype dx, etc with chaining when I made this change unless cgabmaactive was checked and opcode reloaded with gb_read
 		break;
 
@@ -4701,7 +4711,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{
 			uint8_t c = (uint8_t)(oppair >> 8);
 			gb->cpu_reg.pc.reg++;
-			uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+			uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 			gb->cpu_reg.pc.bytes.c = c;
@@ -4710,20 +4720,20 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xCD: /* CALL imm */
 	{
 		uint8_t c = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-		uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.bytes.c = c;
 		gb->cpu_reg.pc.bytes.p = p;
 	}
-	opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 	break;
 
 	case 0xCE: /* ADC A, imm */
@@ -4731,7 +4741,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		uint8_t val = (uint8_t)(oppair >> 8);
 	  gb->cpu_reg.pc.reg++;
 		WGB_INSTR_ADC_R8(val, gb->cpu_reg.f.f_bits.c);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -4739,7 +4749,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0008;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xD0: /* RET NC */
@@ -4754,7 +4764,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #endif
         inst_cycles += 12;
     }
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xD1: /* POP DE */
@@ -4772,10 +4782,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(!gb->cpu_reg.f.f_bits.c)
 		{
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH_DISABLED
-        gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 #endif
@@ -4783,7 +4793,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xD4: /* CALL NC, imm */
@@ -4791,7 +4801,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{
         uint8_t c =(uint8_t)(oppair >> 8);
 				gb->cpu_reg.pc.reg++;
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH_DISABLED
 				gb->cpu_reg.sp.reg-=2;
 				__gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg);
@@ -4805,7 +4815,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xD5: /* PUSH DE */
@@ -4830,7 +4840,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 			(gb->cpu_reg.a ^ val ^ temp) & 0x10 ? 1 : 0;
 		gb->cpu_reg.f.f_bits.c = (temp & 0xFF00) ? 1 : 0;
 		gb->cpu_reg.a = (temp & 0xFF);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -4838,7 +4848,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0010;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xD8: /* RET C */
@@ -4852,7 +4862,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
         gb->cpu_reg.pc.bytes.p = __gb_read(gb, gb->cpu_reg.sp.reg++);
 #endif
 			inst_cycles += 12;
-			opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+			opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		}
 		else
 			opcode = (uint8_t)(oppair >> 8);
@@ -4869,7 +4879,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
     gb->cpu_reg.pc.bytes.p = __gb_read(gb, gb->cpu_reg.sp.reg++);
 #endif
 		gb->gb_ime = true;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 	}
 	break;
 
@@ -4878,14 +4888,14 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{
         uint8_t c = (uint8_t)(oppair >> 8);
 				gb->cpu_reg.pc.reg++;
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 				inst_cycles += 4;
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); 
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xDC: /* CALL C, imm */
@@ -4893,7 +4903,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		{
         uint8_t c = (uint8_t)(oppair >> 8);
 				gb->cpu_reg.pc.reg++;
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH_DISABLED
 				gb->cpu_reg.sp.reg-=2;
 				__gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg);
@@ -4907,7 +4917,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		}
 		else
 			gb->cpu_reg.pc.reg += 2;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg); 
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xDE: /* SBC A, imm */
@@ -4915,21 +4925,21 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		uint8_t val = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
 		WGB_INSTR_SBC_R8(val, gb->cpu_reg.f.f_bits.c);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 	case 0xDF: /* RST 0x0018 */
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0018;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xE0: /* LD (0xFF00+imm), A */
 		__gb_write(gb, 0xFF00 | (uint8_t)(oppair >> 8),
 			   gb->cpu_reg.a);
 		gb->cpu_reg.pc.reg++;
-	  opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+	  opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xE1: /* POP HL */
@@ -4946,7 +4956,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xE2: /* LD (C), A */
 		__gb_write(gb, 0xFF00 | gb->cpu_reg.bc.bytes.c, gb->cpu_reg.a);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES_DISABLED
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #else
 		opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -4968,7 +4978,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		uint8_t temp = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
 		WGB_INSTR_AND_R8(temp);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -4976,7 +4986,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0020;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xE8: /* ADD SP, imm */
@@ -4987,13 +4997,13 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		gb->cpu_reg.f.f_bits.h = ((gb->cpu_reg.sp.reg & 0xF) + (offset & 0xF) > 0xF) ? 1 : 0;
 		gb->cpu_reg.f.f_bits.c = ((gb->cpu_reg.sp.reg & 0xFF) + (offset & 0xFF) > 0xFF);
 		gb->cpu_reg.sp.reg += offset;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
 	case 0xE9: /* JP (HL) */
 		gb->cpu_reg.pc.reg = gb->cpu_reg.hl.reg;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xEA: /* LD (imm), A */
@@ -5001,7 +5011,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH_DISABLED
     uint8_t l = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-		oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+		oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
     uint8_t h = oppair; // autotruncate
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 		__gb_write(gb, addr, gb->cpu_reg.a);
@@ -5009,10 +5019,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #else
     uint8_t l = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 		__gb_write(gb, addr, gb->cpu_reg.a);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);		
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
 		break;
 	}
@@ -5020,21 +5030,21 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xEE: /* XOR imm */
 		WGB_INSTR_XOR_R8((uint8_t)(oppair >> 8));
 		gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xEF: /* RST 0x0028 */
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0028;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xF0: /* LD A, (0xFF00+imm) */
 		gb->cpu_reg.a =
 			__gb_read(gb, 0xFF00 | (uint8_t)(oppair >> 8));
 			gb->cpu_reg.pc.reg++;
-			opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+			opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xF1: /* POP AF */
@@ -5052,7 +5062,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xF2: /* LD A, (C) */
 		gb->cpu_reg.a = __gb_read(gb, 0xFF00 | gb->cpu_reg.bc.bytes.c);
 #if WALNUT_GB_SAFE_DUALFETCH_OPCODES
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #else
 	opcode = (uint8_t)(oppair >> 8);
 #endif
@@ -5074,14 +5084,14 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xF6: /* OR imm */
 		WGB_INSTR_OR_R8((uint8_t)(oppair >> 8));
 		gb->cpu_reg.pc.reg++;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xF7: /* PUSH AF */
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0030;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	case 0xF8: /* LD HL, SP+/-imm */
@@ -5093,7 +5103,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		gb->cpu_reg.f.reg = 0;
 		gb->cpu_reg.f.f_bits.h = ((gb->cpu_reg.sp.reg & 0xF) + (offset & 0xF) > 0xF) ? 1 : 0;
 		gb->cpu_reg.f.f_bits.c = ((gb->cpu_reg.sp.reg & 0xFF) + (offset & 0xFF) > 0xFF) ? 1 : 0;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -5107,7 +5117,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #if WALNUT_GB_16_BIT_OPS_DUALFETCH_DISABLED
     uint8_t l = (uint8_t)(oppair >> 8); // we dont increment pc because a interrupt might change it an invalidate this byte, we increment if no interrupt between 1st and 2nd opcode handlers
 		gb->cpu_reg.pc.reg++;
-		oppair = __gb_read16(gb, gb->cpu_reg.pc.reg++);
+		oppair = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg++);
     uint8_t h = oppair; // auto-truncate
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 		gb->cpu_reg.a = __gb_read(gb, addr);
@@ -5115,10 +5125,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 #else
     uint8_t l = (uint8_t)(oppair >> 8); // we dont increment pc because a interrupt might change it an invalidate this byte, we increment if no interrupt between 1st and 2nd opcode handlers
 		gb->cpu_reg.pc.reg++;
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 		gb->cpu_reg.a = __gb_read(gb, addr);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 #endif
 		break;
 	}
@@ -5133,7 +5143,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		uint8_t val = (uint8_t)(oppair >> 8);
 		gb->cpu_reg.pc.reg++;
 		WGB_INSTR_CP_R8(val);
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 	}
 
@@ -5141,7 +5151,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 		__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 		gb->cpu_reg.pc.reg = 0x0038;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 		break;
 
 	default:
@@ -5470,7 +5480,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	if (gb->prefetch_invalid)
 	{
 		gb->prefetch_invalid=false;
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);// opcode was invalidated so we reload
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);// opcode was invalidated so we reload
 	}
 #endif
 	/* Handle interrupts */
@@ -5519,7 +5529,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 			gb->hram_io[IO_IF] ^= CONTROL_INTR;
 		}
 		
-		opcode = __gb_read(gb, gb->cpu_reg.pc.reg);
+		opcode = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg);
 
 		break;
 	}
@@ -5535,11 +5545,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0x01: /* LD BC, imm */
 #if WALNUT_GB_16_BIT_OPS
-    gb->cpu_reg.bc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.bc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2;
 #else
-    gb->cpu_reg.bc.bytes.c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    gb->cpu_reg.bc.bytes.b = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.bc.bytes.c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.bc.bytes.b = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #endif
 		break;
 	case 0x02: /* LD (BC), A */
@@ -5559,7 +5569,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x06: /* LD B, imm */
-		gb->cpu_reg.bc.bytes.b = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.bc.bytes.b = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x07: /* RLCA */
@@ -5571,12 +5581,12 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x08: /* LD (imm), SP */
 	{
 #if WALNUT_GB_16_BIT_OPS
-    uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2;
     __gb_write16(gb, addr, gb->cpu_reg.sp.reg);
 #else
-    uint8_t l = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t l = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
     __gb_write(gb, addr++, gb->cpu_reg.sp.bytes.p);
     __gb_write(gb, addr, gb->cpu_reg.sp.bytes.s);
@@ -5612,7 +5622,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x0E: /* LD C, imm */
-		gb->cpu_reg.bc.bytes.c = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.bc.bytes.c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x0F: /* RRCA */
@@ -5634,11 +5644,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0x11: /* LD DE, imm */
 #if WALNUT_GB_16_BIT_OPS
-    gb->cpu_reg.de.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.de.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2;
 #else
-    gb->cpu_reg.de.bytes.e = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    gb->cpu_reg.de.bytes.d = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.de.bytes.e = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.de.bytes.d = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #endif
 		break;
 
@@ -5659,7 +5669,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x16: /* LD D, imm */
-		gb->cpu_reg.de.bytes.d = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.de.bytes.d = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x17: /* RLA */
@@ -5673,7 +5683,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0x18: /* JR imm */
 	{
-		int8_t temp = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+		int8_t temp = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		gb->cpu_reg.pc.reg += temp;
 		break;
 	}
@@ -5706,7 +5716,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x1E: /* LD E, imm */
-		gb->cpu_reg.de.bytes.e = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.de.bytes.e = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x1F: /* RRA */
@@ -5721,7 +5731,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x20: /* JR NZ, imm */
 		if(!gb->cpu_reg.f.f_bits.z)
 		{
-			int8_t temp = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+			int8_t temp = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			gb->cpu_reg.pc.reg += temp;
 			inst_cycles += 4;
 		}
@@ -5732,11 +5742,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0x21: /* LD HL, imm */
 #if WALNUT_GB_16_BIT_OPS
-    gb->cpu_reg.hl.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.hl.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2;
 #else
-    gb->cpu_reg.hl.bytes.l = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    gb->cpu_reg.hl.bytes.h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.hl.bytes.l = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.hl.bytes.h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #endif
 		break;
 
@@ -5758,7 +5768,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x26: /* LD H, imm */
-		gb->cpu_reg.hl.bytes.h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.hl.bytes.h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x27: /* DAA */
@@ -5796,7 +5806,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x28: /* JR Z, imm */
 		if(gb->cpu_reg.f.f_bits.z)
 		{
-			int8_t temp = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+			int8_t temp = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			gb->cpu_reg.pc.reg += temp;
 			inst_cycles += 4;
 		}
@@ -5831,7 +5841,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x2E: /* LD L, imm */
-		gb->cpu_reg.hl.bytes.l = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.hl.bytes.l = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x2F: /* CPL */
@@ -5843,7 +5853,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x30: /* JR NC, imm */
 		if(!gb->cpu_reg.f.f_bits.c)
 		{
-			int8_t temp = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+			int8_t temp = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			gb->cpu_reg.pc.reg += temp;
 			inst_cycles += 4;
 		}
@@ -5854,11 +5864,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0x31: /* LD SP, imm */
 #if WALNUT_GB_16_BIT_OPS
-    gb->cpu_reg.sp.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.sp.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2;
 #else
-    gb->cpu_reg.sp.bytes.p = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    gb->cpu_reg.sp.bytes.s = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.sp.bytes.p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    gb->cpu_reg.sp.bytes.s = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 #endif
 		break;
 
@@ -5888,7 +5898,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	}
 
 	case 0x36: /* LD (HL), imm */
-		__gb_write(gb, gb->cpu_reg.hl.reg, __gb_read(gb, gb->cpu_reg.pc.reg++));
+		__gb_write(gb, gb->cpu_reg.hl.reg, WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++));
 		break;
 
 	case 0x37: /* SCF */
@@ -5900,7 +5910,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0x38: /* JR C, imm */
 		if(gb->cpu_reg.f.f_bits.c)
 		{
-			int8_t temp = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+			int8_t temp = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			gb->cpu_reg.pc.reg += temp;
 			inst_cycles += 4;
 		}
@@ -5937,7 +5947,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0x3E: /* LD A, imm */
-		gb->cpu_reg.a = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		gb->cpu_reg.a = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		break;
 
 	case 0x3F: /* CCF */
@@ -6547,10 +6557,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(!gb->cpu_reg.f.f_bits.z)
 		{
 #if WALNUT_GB_16_BIT_OPS
-        gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 #endif
@@ -6563,11 +6573,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xC3: /* JP imm */
 #if WALNUT_GB_16_BIT_OPS
-    gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
 #else
 {
-    uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     gb->cpu_reg.pc.bytes.c = c;
     gb->cpu_reg.pc.bytes.p = p;
 }
@@ -6578,15 +6588,15 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(!gb->cpu_reg.f.f_bits.z)
 		{
 #if WALNUT_GB_16_BIT_OPS
-			uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+			uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
 			gb->cpu_reg.pc.reg += 2;
       gb->cpu_reg.sp.reg -= 2;
       __gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg);
 			gb->cpu_reg.pc.reg = addr;
 #else
 			uint8_t c, p;
-			c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-			p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+			c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+			p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
 			__gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
 			gb->cpu_reg.pc.bytes.c = c;
@@ -6606,7 +6616,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xC6: /* ADD A, imm */
 	{
-		uint8_t val = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t val = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		WGB_INSTR_ADC_R8(val, 0);
 		break;
 	}
@@ -6648,10 +6658,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(gb->cpu_reg.f.f_bits.z)
 		{
 #if WALNUT_GB_16_BIT_OPS
-        gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg); // no need to advance pc because of jump
+        gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg); // no need to advance pc because of jump
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 #endif
@@ -6670,7 +6680,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(gb->cpu_reg.f.f_bits.z)
 		{
 #if WALNUT_GB_16_BIT_OPS
-        uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
         gb->cpu_reg.pc.reg += 2; // advance past immediate
 
         // push old PC
@@ -6679,8 +6689,8 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
         gb->cpu_reg.pc.reg = addr;
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
         gb->cpu_reg.pc.bytes.c = c;
@@ -6696,7 +6706,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xCD: /* CALL imm */
 #if WALNUT_GB_16_BIT_OPS
 {
-    uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2; // advance past immediate
 		gb->cpu_reg.sp.reg-=2;
 		__gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg);
@@ -6704,8 +6714,8 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 }
 #else
 {
-    uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
     __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
     gb->cpu_reg.pc.bytes.c = c;
@@ -6716,7 +6726,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xCE: /* ADC A, imm */
 	{
-		uint8_t val = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t val = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		WGB_INSTR_ADC_R8(val, gb->cpu_reg.f.f_bits.c);
 		break;
 	}
@@ -6757,10 +6767,10 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(!gb->cpu_reg.f.f_bits.c)
 		{
 #if WALNUT_GB_16_BIT_OPS
-        gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg); // jump so no need to advance pc
+        gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg); // jump so no need to advance pc
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 #endif
@@ -6775,14 +6785,14 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(!gb->cpu_reg.f.f_bits.c)
 		{
 #if WALNUT_GB_16_BIT_OPS
-        uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
         gb->cpu_reg.pc.reg += 2; // advance PC past immediate
 				gb->cpu_reg.sp.reg-=2;
         __gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg);
         gb->cpu_reg.pc.reg = addr;
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
         gb->cpu_reg.pc.bytes.c = c;
@@ -6808,7 +6818,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xD6: /* SUB imm */
 	{
-		uint8_t val = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t val = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		uint16_t temp = gb->cpu_reg.a - val;
 		gb->cpu_reg.f.f_bits.z = ((temp & 0xFF) == 0x00);
 		gb->cpu_reg.f.f_bits.n = 1;
@@ -6857,11 +6867,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(gb->cpu_reg.f.f_bits.c)
 		{
 #if WALNUT_GB_16_BIT
-        gb->cpu_reg.pc.reg = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        gb->cpu_reg.pc.reg = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
         gb->cpu_reg.pc.reg += 2; // advance PC past the immediate word
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         gb->cpu_reg.pc.bytes.c = c;
         gb->cpu_reg.pc.bytes.p = p;
 #endif
@@ -6876,15 +6886,15 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		if(gb->cpu_reg.f.f_bits.c)
 		{
 #if WALNUT_GB_16_BIT
-        uint16_t target = __gb_read16(gb, gb->cpu_reg.pc.reg);
+        uint16_t target = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
         gb->cpu_reg.pc.reg += 2; // advance PC past the immediate word
         // push current PC onto stack
         gb->cpu_reg.sp.reg -= 2;
 				__gb_write16(gb, gb->cpu_reg.sp.reg, gb->cpu_reg.pc.reg)
         gb->cpu_reg.pc.reg = target;
 #else
-        uint8_t c = __gb_read(gb, gb->cpu_reg.pc.reg++);
-        uint8_t p = __gb_read(gb, gb->cpu_reg.pc.reg++);
+        uint8_t c = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+        uint8_t p = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.p);
         __gb_write(gb, --gb->cpu_reg.sp.reg, gb->cpu_reg.pc.bytes.c);
         gb->cpu_reg.pc.bytes.c = c;
@@ -6899,7 +6909,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xDE: /* SBC A, imm */
 	{
-		uint8_t val = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t val = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		WGB_INSTR_SBC_R8(val, gb->cpu_reg.f.f_bits.c);
 		break;
 	}
@@ -6911,7 +6921,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0xE0: /* LD (0xFF00+imm), A */
-		__gb_write(gb, 0xFF00 | __gb_read(gb, gb->cpu_reg.pc.reg++),
+		__gb_write(gb, 0xFF00 | WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++),
 			   gb->cpu_reg.a);
 		break;
 
@@ -6936,7 +6946,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xE6: /* AND imm */
 	{
-		uint8_t temp = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t temp = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		WGB_INSTR_AND_R8(temp);
 		break;
 	}
@@ -6949,7 +6959,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xE8: /* ADD SP, imm */
 	{
-		int8_t offset = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+		int8_t offset = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		gb->cpu_reg.f.reg = 0;
 		gb->cpu_reg.f.f_bits.h = ((gb->cpu_reg.sp.reg & 0xF) + (offset & 0xF) > 0xF) ? 1 : 0;
 		gb->cpu_reg.f.f_bits.c = ((gb->cpu_reg.sp.reg & 0xFF) + (offset & 0xFF) > 0xFF);
@@ -6964,11 +6974,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xEA: /* LD (imm), A */
 	{
 #if WALNUT_GB_16_BIT
-    uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2; // advance past the immediate
 #else
-    uint8_t l = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t l = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 #endif
 		__gb_write(gb, addr, gb->cpu_reg.a);
@@ -6976,7 +6986,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	}
 
 	case 0xEE: /* XOR imm */
-		WGB_INSTR_XOR_R8(__gb_read(gb, gb->cpu_reg.pc.reg++));
+		WGB_INSTR_XOR_R8(WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++));
 		break;
 
 	case 0xEF: /* RST 0x0028 */
@@ -6987,7 +6997,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xF0: /* LD A, (0xFF00+imm) */
 		gb->cpu_reg.a =
-			__gb_read(gb, 0xFF00 | __gb_read(gb, gb->cpu_reg.pc.reg++));
+			__gb_read(gb, 0xFF00 | WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++));
 		break;
 
 	case 0xF1: /* POP AF */
@@ -7017,7 +7027,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 
 	case 0xF6: /* OR imm */
-		WGB_INSTR_OR_R8(__gb_read(gb, gb->cpu_reg.pc.reg++));
+		WGB_INSTR_OR_R8(WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++));
 		break;
 
 	case 0xF7: /* PUSH AF */
@@ -7029,7 +7039,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xF8: /* LD HL, SP+/-imm */
 	{
 		/* Taken from SameBoy, which is released under MIT Licence. */
-		int8_t offset = (int8_t) __gb_read(gb, gb->cpu_reg.pc.reg++);
+		int8_t offset = (int8_t) WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		gb->cpu_reg.hl.reg = gb->cpu_reg.sp.reg + offset;
 		gb->cpu_reg.f.reg = 0;
 		gb->cpu_reg.f.f_bits.h = ((gb->cpu_reg.sp.reg & 0xF) + (offset & 0xF) > 0xF) ? 1 : 0;
@@ -7044,11 +7054,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	case 0xFA: /* LD A, (imm) */
 	{
 #if WALNUT_GB_16_BIT
-    uint16_t addr = __gb_read16(gb, gb->cpu_reg.pc.reg);
+    uint16_t addr = WALNUT_FETCH16(gb, gb->cpu_reg.pc.reg);
     gb->cpu_reg.pc.reg += 2; // advance past the immediate
 #else
-    uint8_t l = __gb_read(gb, gb->cpu_reg.pc.reg++);
-    uint8_t h = __gb_read(gb, gb->cpu_reg.pc.reg++);
+    uint8_t l = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
+    uint8_t h = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
     uint16_t addr = WALNUT_GB_U8_TO_U16(h, l);
 #endif
 		gb->cpu_reg.a = __gb_read(gb, addr);
@@ -7061,7 +7071,7 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 
 	case 0xFE: /* CP imm */
 	{
-		uint8_t val = __gb_read(gb, gb->cpu_reg.pc.reg++);
+		uint8_t val = WALNUT_FETCH8(gb, gb->cpu_reg.pc.reg++);
 		WGB_INSTR_CP_R8(val);
 		break;
 	}

@@ -38,6 +38,12 @@ const char *dlog_text(unsigned *len)
     return lg.c + 16;
 }
 
+void dlog_truncate(unsigned len)
+{
+    if (len < lg_len - 16)
+        lg_len = len + 16;
+}
+
 #define MAGIC_DONE 0x474f4c44u                  /* "DLOG": a run's log, complete */
 #define MAGIC_MORE 0x434f4c44u                  /* "DLOC": written before one application started
                                                  * another, which takes it up (dlog_resume) */

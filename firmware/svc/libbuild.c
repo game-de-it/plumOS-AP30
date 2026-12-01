@@ -546,7 +546,7 @@ static int walk(int count_only)
         fat_list(&d, scan_cb, &count_only);
     }
     if (keeping && !b.err) {                    /* the card's tracks of the index before, as */
-        static struct fat_dirent fe;            /* they were (its files not read: no card) */
+        struct fat_dirent fe;            /* they were (its files not read: no card) */
         struct lib_track o;
         keep_pass = 1;
         for (uint32_t t = 0; t < lib_count(LIB_TRACKS) && !b.err; t++) {

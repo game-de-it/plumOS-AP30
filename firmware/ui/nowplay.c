@@ -89,9 +89,9 @@ static void paint_prog(lv_event_t *e)
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_target(e), &a);
     int w = a.x2 - a.x1 + 1, on = w * prog_pm / 1000;
-    pad_fill(l, a.x1, a.y1, w, 6, P_BAR, 3);
+    pad_fill(l, a.x1, a.y1, w, 6, ui_colours()->line, 0);
     if (on >= 6)
-        pad_fill(l, a.x1, a.y1, on, 6, P_ACCENT, 3);
+        pad_fill(l, a.x1, a.y1, on, 6, UI_MARK, 0);
 }
 
 static void prog_set(int pm)
@@ -227,7 +227,7 @@ static void art_service(void)
     art_pending = 0;
     uint32_t t0 = lv_tick_get();
     art_cancel = art_stop;
-    np_art_result = art_track(shown_track, art_px, c565(C_BAR));
+    np_art_result = art_track(shown_track, art_px, c565(ui_colours()->bar));
     np_art_ms = lv_tick_elaps(t0);
     if (np_art_result == ART_ECANCEL) {
         np_art_cancels++;
@@ -498,6 +498,19 @@ void np_show(void)
 {
     if (!scr || !app_player)
         return;
+    const struct ui_colours *c = ui_colours();
+    const bool cover_right = settings.theme != THEME_NIGHT;
+    lv_obj_t *cover = lv_obj_get_parent(img);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(c->bg), 0);
+    lv_obj_set_style_bg_color(cover, lv_color_hex(c->row), 0);
+    lv_obj_set_x(cover, cover_right ? SCR_W - ART_X - ART_SIZE : ART_X);
+    const int x = cover_right ? ART_X : TEXT_X;
+    lv_obj_set_x(title, x);
+    lv_obj_set_x(artist, x);
+    lv_obj_set_x(album, x);
+    lv_obj_set_x(line1, x);
+    lv_obj_set_x(line2, x);
+    lv_obj_set_style_text_color(line2, lv_color_hex(settings.theme == THEME_BRICK ? 0xf2a78a : 0x89dbde), 0);
     if (!visible)
         from_pad = pad_visible();
     visible = 1;

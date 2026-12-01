@@ -4,6 +4,7 @@
 #include "lcd.h"
 #include "lvgl.h"
 #include "pad.h"
+#include "settings.h"
 #include "status.h"
 #include "theme.h"
 
@@ -52,11 +53,53 @@ void (*vl_on_root)(void);
  * touched: a step down then reads one item and redraws two rows. */
 static struct rowc {
     uint32_t i;
-    uint8_t ok;
+    uint8_t ok, glyph;
     char main_[VL_TEXT_MAX], sub[VL_TEXT_MAX];
 } rc[ROWS];                             /* item i in rc[i % ROWS] */
 static uint32_t shown_i[ROWS];
 static int8_t shown_sel[ROWS];          /* -1: the row must be set again */
+
+static unsigned visible_rows(void)
+{
+    return settings.theme == THEME_BRICK ? ROWS - 1 : ROWS;
+}
+
+static const char *item_detail(const struct rowc *c)
+{
+    if (c->sub[0] && (c->sub[0] != '>' || c->sub[1]))
+        return c->sub;
+    switch (c->glyph) {
+    case UI_GB: return "GB / GBC";
+    case UI_GG: return "Game Gear";
+    case UI_FC: return "FC / NES";
+    case UI_FOLDER: return "Folder";
+    default: return "";
+    }
+}
+
+static void paint_list(lv_event_t *e)
+{
+    if (!depth)
+        return;
+    lv_layer_t *layer = lv_event_get_layer(e);
+    for (unsigned r = 0; r < visible_rows(); r++) {
+        if (shown_sel[r] < 0)
+            continue;
+        lv_area_t a;
+        lv_obj_get_coords(row[r], &a);
+        if (a.y2 >= layer->_clip_area.y1 && a.y1 <= layer->_clip_area.y2 &&
+            a.x2 >= layer->_clip_area.x1 && a.x1 <= layer->_clip_area.x2)
+            ui_row_box(layer, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a),
+                       rc[shown_i[r] % ROWS].glyph, shown_sel[r] != 0);
+    }
+    if (settings.theme != THEME_WORKSHOP || layer->_clip_area.x2 <= UI_MENU_X + UI_SPLIT_MENU)
+        return;
+    const uint32_t sel = stack[depth - 1].sel;
+    const struct rowc *c = &rc[sel % ROWS];
+    if (c->ok && c->i == sel)
+        ui_details(layer, LIST_Y, PAD_BOTTOM - LIST_Y - 4,
+                   c->glyph, c->main_, item_detail(c));
+}
 
 static void forget(void)                /* the list shown is another one, or its content changed */
 {
@@ -70,17 +113,20 @@ static void refresh(void)
 {
     struct level *l = &stack[depth - 1];
     uint32_t n = l->src.count(&l->src);
+    const unsigned visible = visible_rows();
+    const int width = ui_menu_width();
+    int y = LIST_Y;
 
     if (l->sel >= n)
         l->sel = n ? n - 1 : 0;
     if (l->sel < l->top)
         l->top = l->sel;
-    if (l->sel >= l->top + ROWS)
-        l->top = l->sel - ROWS + 1;
-    if (n <= ROWS)
+    if (l->sel >= l->top + visible)
+        l->top = l->sel - visible + 1;
+    if (n <= visible)
         l->top = 0;
-    else if (l->top > n - ROWS)
-        l->top = n - ROWS;
+    else if (l->top > n - visible)
+        l->top = n - visible;
 
     if (lv_strcmp(lv_label_get_text(bar_title), l->title))
         lv_label_set_text(bar_title, l->title);
@@ -90,16 +136,21 @@ static void refresh(void)
         lv_label_set_text(bar_right, "");
     for (uint32_t r = 0; r < ROWS; r++) {
         uint32_t i = l->top + r;
-        if (i >= n) {
+        if (i >= n || r >= visible) {
             lv_obj_add_flag(row[r], LV_OBJ_FLAG_HIDDEN);
             shown_sel[r] = -1;
             continue;
         }
         struct rowc *c = &rc[i % ROWS];
         int selected = i == l->sel;
+        const int h = ROW_H + (selected && settings.theme == THEME_BRICK ? 20 : 0);
+        lv_obj_set_pos(row[r], UI_MENU_X, y);
+        lv_obj_set_size(row[r], width, h - 3);
+        y += h;
         if (!c->ok || c->i != i) {
             c->main_[0] = c->sub[0] = 0;
             l->src.item(&l->src, i, c->main_, c->sub);
+            c->glyph = ui_file_glyph(c->main_, c->sub);
             c->i = i;
             c->ok = 1;
         } else if (shown_sel[r] == selected && shown_i[r] == i) {
@@ -107,26 +158,39 @@ static void refresh(void)
         }
         shown_i[r] = i;
         shown_sel[r] = (int8_t)selected;
-        const char *sub = c->sub;
+        const bool expanded = selected && settings.theme == THEME_BRICK;
+        const char *sub = expanded ? item_detail(c) : c->sub;
         lv_obj_remove_flag(row[r], LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(row_main[r], c->main_);
         lv_label_set_text(row_sub[r], sub);
-        lv_obj_set_style_bg_opa(row[r], selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(row_main[r], lv_color_hex(selected ? C_SEL_TEXT : C_TEXT), 0);
-        lv_obj_set_style_text_color(row_sub[r], lv_color_hex(selected ? C_SEL_TEXT : C_DIM), 0);
+        lv_obj_set_style_text_color(row_sub[r], lv_color_hex(selected ? UI_MARK : C_DIM), 0);
         lv_label_set_long_mode(row_main[r], selected ? LV_LABEL_LONG_MODE_SCROLL_CIRCULAR : LV_LABEL_LONG_MODE_CLIP);
-        /* the right text takes what it needs, up to a third; the main text gets the rest */
-        lv_obj_update_layout(row_sub[r]);
-        int sw = sub[0] ? lv_obj_get_width(row_sub[r]) : 0;
-        lv_obj_set_width(row_main[r], SCR_W - 8 - 6 - (sw ? sw + 8 : 0));
+        if (settings.theme == THEME_WORKSHOP) {
+            lv_obj_add_flag(row_sub[r], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align(row_main[r], LV_ALIGN_LEFT_MID, UI_TEXT_INSET, 0);
+            lv_obj_set_width(row_main[r], width - UI_TEXT_INSET - 8);
+        } else {
+            lv_obj_remove_flag(row_sub[r], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_width(row_sub[r], expanded ? width - UI_TEXT_INSET - 8 : 56);
+            lv_obj_set_style_text_align(row_sub[r], expanded ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_align(row_sub[r], expanded ? LV_ALIGN_LEFT_MID : LV_ALIGN_RIGHT_MID,
+                         expanded ? UI_TEXT_INSET : -8, expanded ? 9 : 0);
+            lv_obj_align(row_main[r], LV_ALIGN_LEFT_MID, UI_TEXT_INSET, expanded && sub[0] ? -8 : 0);
+            lv_obj_set_width(row_main[r], width - UI_TEXT_INSET - 8 - (sub[0] && !expanded ? 60 : 0));
+        }
+        lv_obj_invalidate(row[r]);
     }
-    if (n > ROWS) {
-        int track = ROWS * ROW_H - 12, h = track * ROWS / (int)n;
+    if (settings.theme == THEME_WORKSHOP) {
+        lv_area_t detail = {UI_MENU_X + UI_SPLIT_MENU, LIST_Y, LCD_W - 1, PAD_BOTTOM - 1};
+        lv_obj_invalidate_area(list_scr, &detail);
+    }
+    if (n > visible) {
+        int track = PAD_BOTTOM - LIST_Y - 12, h = track * (int)visible / (int)n;
         if (h < 10)
             h = 10;
         lv_obj_remove_flag(thumb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_size(thumb, 3, h);
-        lv_obj_set_pos(thumb, SCR_W - 4, LIST_Y + 6 + (int)((uint64_t)(track - h) * l->top / (n - ROWS)));
+        lv_obj_set_pos(thumb, UI_MENU_X + width + 3, LIST_Y + 6 + (int)((uint64_t)(track - h) * l->top / (n - visible)));
     } else {
         lv_obj_add_flag(thumb, LV_OBJ_FLAG_HIDDEN);
     }
@@ -235,13 +299,13 @@ static void on_key(lv_event_t *e)
         if (l->src.section)
             jump(-1);
         else
-            move(-ROWS);
+            move(-(int)visible_rows());
         break;
     case LV_KEY_RIGHT:                  /* a page down, or a section */
         if (l->src.section)
             jump(1);
         else
-            move(ROWS);
+            move((int)visible_rows());
         break;
     case LV_KEY_ENTER:
         if (l->src.open && l->src.count(&l->src))
@@ -263,8 +327,9 @@ void vl_init(void)
 {
     lv_obj_t *scr = lv_screen_active();
     list_scr = scr;
-    lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(ui_colours()->bg), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(scr, paint_list, LV_EVENT_DRAW_MAIN, NULL);
 
     /* the top bar, painted (what plays, Bluetooth, the volume, the battery) */
     top_obj = lv_obj_create(scr);
@@ -308,14 +373,15 @@ void vl_init(void)
         lv_obj_remove_style_all(row[r]);
         lv_obj_set_size(row[r], SCR_W - 4, ROW_H);
         lv_obj_set_pos(row[r], 0, LIST_Y + r * ROW_H);
-        lv_obj_set_style_bg_color(row[r], lv_color_hex(C_SEL), 0);
-        lv_obj_set_style_radius(row[r], 3, 0);
         row_main[r] = lv_label_create(row[r]);
-        lv_obj_align(row_main[r], LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_set_style_text_color(row_main[r], lv_color_hex(C_TEXT), 0);
+        lv_obj_align(row_main[r], LV_ALIGN_LEFT_MID, UI_TEXT_INSET, 0);
         lv_label_set_long_mode(row_main[r], LV_LABEL_LONG_MODE_CLIP);
         lv_obj_set_height(row_main[r], lv_font_get_line_height(lv_obj_get_style_text_font(row_main[r], 0)));
         row_sub[r] = lv_label_create(row[r]);
-        lv_obj_align(row_sub[r], LV_ALIGN_RIGHT_MID, -6, 0);
+        lv_obj_set_style_text_font(row_sub[r], &ap30_font_12, 0);
+        lv_label_set_long_mode(row_sub[r], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(row_sub[r], lv_font_get_line_height(&ap30_font_12));
     }
     thumb = lv_obj_create(scr);
     lv_obj_remove_style_all(thumb);
@@ -331,11 +397,11 @@ void vl_init(void)
     lv_obj_remove_style_all(letter_box);
     lv_obj_set_size(letter_box, 60, 52);
     lv_obj_center(letter_box);
-    lv_obj_set_style_bg_color(letter_box, lv_color_hex(C_BAR), 0);
+    lv_obj_set_style_bg_color(letter_box, lv_color_hex(ui_colours()->bar), 0);
     lv_obj_set_style_bg_opa(letter_box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(letter_box, 8, 0);
     lv_obj_set_style_border_width(letter_box, 2, 0);
-    lv_obj_set_style_border_color(letter_box, lv_color_hex(C_SEL), 0);
+    lv_obj_set_style_border_color(letter_box, lv_color_hex(UI_MARK), 0);
     letter = lv_label_create(letter_box);
     lv_obj_set_style_text_font(letter, &ap30_font_20, 0);
     lv_obj_set_style_text_color(letter, lv_color_hex(C_TEXT), 0);
@@ -430,6 +496,9 @@ void vl_status(const char *text)
 /* The keys come back to the lists (another screen had them) */
 void vl_focus(void)
 {
+    const struct ui_colours *c = ui_colours();
+    lv_obj_set_style_bg_color(list_scr, lv_color_hex(c->bg), 0);
+    lv_obj_set_style_bg_color(letter_box, lv_color_hex(c->bar), 0);
     lv_screen_load(list_scr);
     lv_group_focus_obj(root);
     forget();

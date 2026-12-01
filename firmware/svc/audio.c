@@ -467,10 +467,13 @@ void audio_write(const void *src, uint32_t n)
         return;                                 /* core B's ring while it runs */
     const uint32_t *s = src;
     volatile uint32_t *ring = (volatile uint32_t *)audio.ring;
-    uint32_t size = audio.ring_size;
+    uint32_t words = audio.ring_size / 4;
+    uint32_t pos = n >= 4 ? (audio.wr / 4) % words : 0;
     for (uint32_t i = 0; i < n / 4; i++) {
-        ring[audio.wr % size / 4] = bp.on || bp.mix ? beep_mix(s[i]) : s[i];
+        ring[pos++] = bp.on || bp.mix ? beep_mix(s[i]) : s[i];
         audio.wr += 4;
+        if (pos == words || !audio.wr)
+            pos = 0;
     }
     if (!bp.on && !(audio.wr & 4))
         bp.mix = 0;
@@ -491,6 +494,20 @@ static void fill_silence(void)
 /* A stream from outside (the USB sound card, uac.c): the producer is not ahead by a whole ring
  * of music but by a few milliseconds, so what the DMA would find past it is old sound. */
 
+static void zero_pcm_span(uint32_t from, uint32_t to)
+{
+    if ((int32_t)(to - from) <= 0)
+        return;
+    volatile uint32_t *ring = (volatile uint32_t *)audio.ring;
+    uint32_t words = audio.ring_size / 4;
+    uint32_t pos = (from / 4) % words;
+    for (; (int32_t)(to - from) > 0; from += 4) {
+        ring[pos++] = 0;
+        if (pos == words || from + 4 == 0)
+            pos = 0;
+    }
+}
+
 /* The write position 'ahead' bytes after the DMA, silence in between */
 void audio_stream_align(uint32_t ahead)
 {
@@ -499,8 +516,7 @@ void audio_stream_align(uint32_t ahead)
     bp.on = bp.mix = 0;
     audio_update();
     uint32_t from = audio.rd & ~7u, wr = (audio.rd + ahead) & ~7u;
-    for (uint32_t i = from; (int32_t)(wr - i) > 0; i += 4)
-        ((volatile uint32_t *)audio.ring)[i % audio.ring_size / 4] = 0;
+    zero_pcm_span(from, wr);
     audio.wr = zeroed_to = wr;
 }
 
@@ -508,8 +524,7 @@ void audio_stream_align(uint32_t ahead)
 void audio_zero_ahead(uint32_t bytes)
 {
     uint32_t end = audio.wr + bytes, i = (int32_t)(zeroed_to - audio.wr) > 0 ? zeroed_to : audio.wr;
-    for (; (int32_t)(end - i) > 0; i += 4)
-        ((volatile uint32_t *)audio.ring)[i % audio.ring_size / 4] = 0;
+    zero_pcm_span(i, end);
     zeroed_to = end;
 }
 

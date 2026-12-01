@@ -10,6 +10,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(TOOLS ${CMAKE_SOURCE_DIR}/../tools)
 
 set(BUILD_ID "dev" CACHE STRING "Text shown and logged by development images")
+set(AP30_RELEASE_VERSION "" CACHE STRING "Version shown by the player and written to its firmware IMG header")
 set(HELLO_SECONDS 6 CACHE STRING "The hello image ends this long after the last input")
 set(HELLO_FIRST_SECONDS 6 CACHE STRING "How long the hello image waits for the first input")
 option(HELLO_FAST "The hello image switches to the 400 MHz PLL (core at 200 MHz)" OFF)
@@ -64,10 +65,15 @@ foreach(size 12 14 20)
         DEPENDS ${TOOLS}/mklvfont.py ${UI_FONT_TTF})
     list(APPEND UI_FONT_SRC ${CMAKE_BINARY_DIR}/ap30_font_${size}.c)
 endforeach()
-add_library(ui_fonts STATIC ${UI_FONT_SRC})
-target_link_libraries(ui_fonts PUBLIC tp_lvgl)
+add_library(ui_fonts STATIC ${UI_FONT_SRC} ui/font_ja.c)
+target_compile_definitions(ui_fonts PRIVATE AP30_JAPANESE_FONT)
+set(JP_FONT_FILE ${CMAKE_BINARY_DIR}/japanese_font.bin)
+add_custom_command(OUTPUT ${JP_FONT_FILE}
+    COMMAND ${Python3_EXECUTABLE} -I ${TOOLS}/mkjpfont.py ${FONT_BDF} ${JP_FONT_FILE}
+    DEPENDS ${TOOLS}/mkjpfont.py ${FONT_BDF})
+target_link_libraries(ui_fonts PUBLIC tp_lvgl PRIVATE svc)
 target_compile_options(ui_fonts PRIVATE -Os)
-add_library(ui STATIC ui/lv_port.c ui/vlist.c ui/app.c ui/pad.c ui/home.c ui/music.c ui/setpage.c ui/btui.c ui/eqscreen.c ui/files.c ui/nowplay.c ui/art.c ui/status.c ui/screen.c)
+add_library(ui STATIC ui/lv_port.c ui/vlist.c ui/app.c ui/pad.c ui/home.c ui/music.c ui/setpage.c ui/btui.c ui/eqscreen.c ui/files.c ui/nowplay.c ui/art.c ui/status.c ui/screen.c ui/theme.c ui/theme_data.c)
 target_include_directories(ui PUBLIC ui)
 target_link_libraries(ui PUBLIC tp_lvgl ui_fonts kern svc PRIVATE ap30_warn)
 
@@ -122,7 +128,15 @@ set_target_properties(shim PROPERTIES LINK_DEPENDS ${CMAKE_SOURCE_DIR}/boot/shim
 function(ap30_pack name)
     set(args "")
     set(deps shim)
+    if(name STREQUAL "pack_player" AND AP30_RELEASE_VERSION)
+        list(APPEND args --version ${AP30_RELEASE_VERSION})
+    endif()
     foreach(pair ${ARGN})
+        if(pair STREQUAL "JP_FONT")
+            list(APPEND args --jp-font ${JP_FONT_FILE})
+            list(APPEND deps ${JP_FONT_FILE})
+            continue()
+        endif()
         if(pair STREQUAL "CODECS")              # with the core B codec pack
             list(APPEND args --pack ${CMAKE_BINARY_DIR}/hifi/codecs.bin)
             list(APPEND deps codecs ${CMAKE_BINARY_DIR}/hifi/codecs.bin)
@@ -150,9 +164,14 @@ target_compile_definitions(libscan PRIVATE BUILD_ID="${BUILD_ID}")
 ap30_pack(pack_libscan main=libscan)
 
 set(PLAYER_SECONDS 0 CACHE STRING "player, tests: on USB power it ends this long after the last key and returns to the loader (0: it stays on; the wheel held 1.5 s ends it)")
+set(player_build_id "${BUILD_ID}")
+if(AP30_RELEASE_VERSION)
+    # The emulators keep their original build ID so release stamping preserves existing save states.
+    set(player_build_id "${AP30_RELEASE_VERSION}")
+endif()
 ap30_app(player apps/main.ld apps/player/main.c)
 target_link_libraries(player PRIVATE ui tp_lvgl ui_fonts svc m c_nano gcc)
-target_compile_definitions(player PRIVATE BUILD_ID="${BUILD_ID}" PLAYER_SECONDS=${PLAYER_SECONDS})
+target_compile_definitions(player PRIVATE BUILD_ID="${player_build_id}" PLAYER_SECONDS=${PLAYER_SECONDS})
 option(PLAYER_DAC_AP30 "player and games: drive the AP30's DAC and output stage (svc/dac_ap30.c). OFF for runs on the device with nobody there" ON)
 if(PLAYER_DAC_AP30)
     target_compile_definitions(player PRIVATE PLAYER_DAC_AP30)
@@ -162,8 +181,10 @@ if(NOT PLAYER_AUTOPLAY STREQUAL "")
     target_compile_definitions(player PRIVATE PLAYER_AUTOPLAY=${PLAYER_AUTOPLAY})
 endif()
 set(PLAYER_KEYS "" CACHE STRING "player: keys pressed by script, e.g. DDA..RRR.A (ui/lv_port.c; tests)")
+set(PLAYER_KEY_STEP_MS 200 CACHE STRING "player: scripted key interval in milliseconds (tests)")
 if(NOT PLAYER_KEYS STREQUAL "")
     target_compile_definitions(player PRIVATE PLAYER_KEYS="${PLAYER_KEYS}")
+    target_compile_definitions(ui PRIVATE LV_PORT_SCRIPT_STEP_MS=${PLAYER_KEY_STEP_MS})
 endif()
 option(PLAYER_BT "player: the Bluetooth screen with the real module (ui/btui.c; OFF: the home list opens the logging tool)" ON)
 if(PLAYER_BT)
@@ -198,25 +219,42 @@ ap30_pack(pack_bttest main=bttest)
 
 ap30_pack(pack_btlog main=btlog)
 
+option(NES_STATE_VRC7_PROBE "Use the built-in VRC7 audio test cartridge for the state test" OFF)
+option(AP30_STATE_TEST "Exercise an SD save/load and compare video and PCM after replay (test images)" OFF)
+
 # The Game Boy emulator image (ADR 0009): its own memory layout, the core built for speed
 set(EMU_FRAMES 0 CACHE STRING "emu: run this many frames with scripted keys, then leave (0: play)")
+option(EMU_BENCH "emu: replay the saved state without modifying it; time every drawn frame" OFF)
 set(EMU_MODE 0 CACHE STRING "emu: the picture at start: 0 fit (240x216), 1 fill (296x240), 2 1:1")
 option(EMU_BACK "emu: a test run started from the player's list goes back to the player (tests of the way back)" OFF)
 option(EMU_CORE_LINES "emu: the core's own line drawing instead of emu/gbline.h (comparison)" OFF)
+option(EMU_PRELOAD_ROM "emu: load cartridges that fit in the ROM cache before play" ON)
+option(EMU_FAST_CLOCK "emu: use the RKNanoD system core 250 MHz operating point" OFF)
 option(EMU_WAIT "emu: core A RAMs with the extra response cycle at 200 MHz (comparison)" OFF)
 option(EMU_SOUND "emu: the game's sound computed and sent to the audio output (the output stage is the DAC driver's business)" ON)
 set(EMU_PROFILE 0 CACHE STRING "emu: 1-3, where a drawn frame spends its time (apps/emu/main.c)")
 add_library(emucore STATIC emu/gbe.c emu/scale.c)
 target_include_directories(emucore PUBLIC emu)
 target_include_directories(emucore SYSTEM PRIVATE third_party/walnut-cgb third_party/minigb_apu)
-target_compile_definitions(emucore PUBLIC GBE_BANKS=12)
-target_compile_options(emucore PRIVATE -O2 -g -w)
+target_compile_definitions(emucore PUBLIC GBE_BANKS=32 GBE_PROFILE=$<BOOL:${EMU_BENCH}> PRIVATE GBE_HIGH_BANKS=18)
+if(EMU_BENCH)
+    target_include_directories(emucore PRIVATE kern)
+endif()
+target_compile_options(emucore PRIVATE -O3 -g -w)
+set(EMU_COMPILER_LAUNCHER "" CACHE FILEPATH "Optional launcher for compiling only the emulator core")
+if(EMU_COMPILER_LAUNCHER)
+    set_property(TARGET emucore PROPERTY C_COMPILER_LAUNCHER "${EMU_COMPILER_LAUNCHER}")
+endif()
+add_library(game_menu STATIC ui/game_menu.c ui/theme_data.c svc/cart_save.c svc/machine_state.c svc/state_stream.c svc/state_probe.c)
+target_include_directories(game_menu PUBLIC ui)
+target_link_libraries(game_menu PRIVATE ap30_warn svc)
+
 ap30_app(emu apps/emu.ld apps/emu/main.c)
-target_link_libraries(emu PRIVATE emucore svc c_nano gcc)
+target_link_libraries(emu PRIVATE emucore game_menu svc c_nano gcc)
 target_compile_options(emu PRIVATE -O2)
-target_compile_definitions(emu PRIVATE BUILD_ID="${BUILD_ID}" EMU_FRAMES=${EMU_FRAMES} EMU_PROFILE=${EMU_PROFILE} EMU_MODE=${EMU_MODE}
+target_compile_definitions(emu PRIVATE STATE_TEST=$<BOOL:${AP30_STATE_TEST}> BUILD_ID="${BUILD_ID}" EMU_FRAMES=${EMU_FRAMES} EMU_PROFILE=${EMU_PROFILE} EMU_MODE=${EMU_MODE}
     EMU_WAIT=$<BOOL:${EMU_WAIT}> EMU_BACK=$<BOOL:${EMU_BACK}> EMU_CORE_LINES=$<BOOL:${EMU_CORE_LINES}>
-    EMU_SOUND=$<BOOL:${EMU_SOUND}>)
+    EMU_SOUND=$<BOOL:${EMU_SOUND}> EMU_PRELOAD_ROM=$<BOOL:${EMU_PRELOAD_ROM}> EMU_BENCH=$<BOOL:${EMU_BENCH}> EMU_FAST_CLOCK=$<BOOL:${EMU_FAST_CLOCK}>)
 set(EMU_ROM "" CACHE STRING "emu: started alone, play this file of /ROMS instead of the first one (tests)")
 if(NOT EMU_ROM STREQUAL "")
     target_compile_definitions(emu PRIVATE EMU_ROM="${EMU_ROM}")
@@ -229,7 +267,119 @@ ap30_pack(pack_emu main=emu)
 ap30_app(diag apps/main.ld apps/diag/main.c)
 target_compile_definitions(diag PRIVATE BUILD_ID="${BUILD_ID}")
 
-ap30_pack(pack_player main=player btlog=btlog emu=emu libscan=libscan usbd=usbd diag=diag CODECS)
+# The NES runs in its own application and uses the same LCD and DAC services.
+set(NES_BENCH_FRAMES 0 CACHE STRING "NES: play the embedded probe for this many frames")
+option(NES_BENCH_BATCH "NES benchmark: measure all cartridges in one boot" OFF)
+set(NES_BENCH_DIR "AP30Test" CACHE STRING "NES benchmark: folder name under /ROMS for batch mode")
+option(NES_BENCH_SD "NES benchmark: try a cartridge from /ROMS or /ROMS/NES" OFF)
+set(NES_BENCH_ROM "" CACHE STRING "NES benchmark: exact ROM path relative to /ROMS")
+set(NES_LIVE_ROM "" CACHE STRING "NES live monitor: start this ROM and accept a USB stop request")
+set(NOFRENDO third_party/nofrendo)
+add_library(nescore STATIC
+    ${NOFRENDO}/nes/nes.c ${NOFRENDO}/nes/cpu.c ${NOFRENDO}/nes/ppu.c
+    ${NOFRENDO}/nes/apu.c ${NOFRENDO}/nes/mem.c ${NOFRENDO}/nes/mmc.c ${NOFRENDO}/nes/input.c
+    ${NOFRENDO}/mappers/map000.c ${NOFRENDO}/mappers/map001.c ${NOFRENDO}/mappers/map002.c
+    ${NOFRENDO}/mappers/map003.c ${NOFRENDO}/mappers/map004.c ${NOFRENDO}/mappers/map005.c
+    ${NOFRENDO}/mappers/map007.c ${NOFRENDO}/mappers/map009.c ${NOFRENDO}/mappers/map010.c
+    ${NOFRENDO}/mappers/map011.c ${NOFRENDO}/mappers/map015.c ${NOFRENDO}/mappers/map016.c
+    ${NOFRENDO}/mappers/map018.c ${NOFRENDO}/mappers/map019.c ${NOFRENDO}/mappers/map021.c
+    ${NOFRENDO}/mappers/map022.c ${NOFRENDO}/mappers/map023.c ${NOFRENDO}/mappers/map024.c
+    ${NOFRENDO}/mappers/map030.c ${NOFRENDO}/mappers/map032.c ${NOFRENDO}/mappers/map033.c
+    ${NOFRENDO}/mappers/map034.c ${NOFRENDO}/mappers/map040.c ${NOFRENDO}/mappers/map041.c
+    ${NOFRENDO}/mappers/map042.c ${NOFRENDO}/mappers/map046.c ${NOFRENDO}/mappers/map050.c
+    ${NOFRENDO}/mappers/map064.c ${NOFRENDO}/mappers/map065.c ${NOFRENDO}/mappers/map066.c
+    ${NOFRENDO}/mappers/map070.c ${NOFRENDO}/mappers/map071.c ${NOFRENDO}/mappers/map073.c
+    ${NOFRENDO}/mappers/map075.c ${NOFRENDO}/mappers/map076.c ${NOFRENDO}/mappers/map078.c
+    ${NOFRENDO}/mappers/map079.c ${NOFRENDO}/mappers/map085.c ${NOFRENDO}/mappers/map087.c
+    ${NOFRENDO}/mappers/map093.c ${NOFRENDO}/mappers/map094.c ${NOFRENDO}/mappers/map160.c
+    ${NOFRENDO}/mappers/map162.c ${NOFRENDO}/mappers/map185.c ${NOFRENDO}/mappers/map193.c
+    ${NOFRENDO}/mappers/map206.c ${NOFRENDO}/mappers/map228.c ${NOFRENDO}/mappers/map229.c
+    ${NOFRENDO}/mappers/map231.c
+    ${NOFRENDO}/mappers/map068.c
+    ${NOFRENDO}/mappers/map069.c
+    ${NOFRENDO}/mappers/map080.c
+    ${NOFRENDO}/mappers/map088.c
+    ${NOFRENDO}/mappers/map184.c
+    ${NOFRENDO}/mappers/map067.c
+    ${NOFRENDO}/mappers/discrete.c
+    ${NOFRENDO}/mappers/bank_registers.c
+    ${NOFRENDO}/mappers/txc.c
+    ${NOFRENDO}/mappers/vrc6_audio.c)
+target_include_directories(nescore SYSTEM PUBLIC ${NOFRENDO} PRIVATE apps/nes svc)
+target_compile_definitions(nescore PRIVATE NOFRENDO_AP30 OPLL_STATIC_NATIVE NES_VRC6_PROFILE=$<BOOL:${NES_BENCH_FRAMES}>)
+target_compile_options(nescore PRIVATE -O3 -g -w)
+if(EMU_COMPILER_LAUNCHER)
+    set_property(TARGET nescore PROPERTY C_COMPILER_LAUNCHER "${EMU_COMPILER_LAUNCHER}")
+endif()
+
+# Core B inherits the same fixed-point VRC7 engine previously used by core A.
+add_executable(vrc7_core_b apps/nes/vrc7_core_b.c third_party/emu2413/emu2413.c)
+target_include_directories(vrc7_core_b PRIVATE svc apps/nes third_party/emu2413)
+target_compile_definitions(vrc7_core_b PRIVATE OPLL_STATIC_NATIVE)
+target_compile_options(vrc7_core_b PRIVATE -O3 -ffreestanding -w)
+if(EMU_COMPILER_LAUNCHER)
+    set_property(TARGET vrc7_core_b PROPERTY C_COMPILER_LAUNCHER "${EMU_COMPILER_LAUNCHER}")
+endif()
+target_link_options(vrc7_core_b PRIVATE -nostdlib -Wl,--gc-sections
+    -T${CMAKE_SOURCE_DIR}/apps/nes/vrc7_core_b.ld -Wl,--print-memory-usage)
+target_link_libraries(vrc7_core_b PRIVATE m c_nano gcc)
+set(VRC7_CORE_B_HEADER ${CMAKE_BINARY_DIR}/vrc7_core_b_image.h)
+add_custom_command(OUTPUT ${VRC7_CORE_B_HEADER}
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:vrc7_core_b> ${CMAKE_BINARY_DIR}/vrc7_core_b.bin
+    COMMAND ${Python3_EXECUTABLE} -I ${TOOLS}/bin2include.py ${CMAKE_BINARY_DIR}/vrc7_core_b.bin ${VRC7_CORE_B_HEADER}
+    DEPENDS vrc7_core_b ${TOOLS}/bin2include.py apps/nes/vrc7_core_b.ld)
+ap30_app(nes apps/emu.ld apps/nes/main.c apps/nes/snapshot.c apps/nes/vrc7_host.c ${VRC7_CORE_B_HEADER})
+target_include_directories(nes PRIVATE ${CMAKE_BINARY_DIR} third_party/emu2413)
+target_link_libraries(nes PRIVATE nescore game_menu svc m c_nano gcc)
+target_compile_definitions(nes PRIVATE STATE_VRC7_PROBE=$<BOOL:${NES_STATE_VRC7_PROBE}> STATE_TEST=$<BOOL:${AP30_STATE_TEST}> NES_BENCH_FRAMES=${NES_BENCH_FRAMES} NES_BENCH_SD=$<OR:$<BOOL:${NES_BENCH_SD}>,$<BOOL:${NES_BENCH_BATCH}>> NES_BENCH_BATCH=$<BOOL:${NES_BENCH_BATCH}> NES_BENCH_DIR="${NES_BENCH_DIR}" BUILD_ID="${BUILD_ID}")
+if(NOT NES_LIVE_ROM STREQUAL "")
+    target_compile_definitions(nes PRIVATE NES_LIVE_ROM="${NES_LIVE_ROM}")
+    target_sources(nes PRIVATE apps/nes/live.c)
+    ap30_pack(pack_nes_live main=nes)
+endif()
+if(NES_BENCH_BATCH AND (NOT NES_BENCH_FRAMES OR NES_LIVE_ROM))
+    message(FATAL_ERROR "NES_BENCH_BATCH requires NES_BENCH_FRAMES and disables NES_LIVE_ROM")
+endif()
+if(NES_BENCH_FRAMES)
+    if(NOT NES_BENCH_ROM STREQUAL "")
+        target_compile_definitions(nes PRIVATE NES_BENCH_ROM="${NES_BENCH_ROM}")
+    endif()
+    set(NES_PROBE ${CMAKE_BINARY_DIR}/nes_probe.h)
+    if(NES_STATE_VRC7_PROBE)
+        set(NES_PROBE_EXTRA --vrc7)
+    endif()
+    add_custom_command(OUTPUT ${NES_PROBE}
+        COMMAND ${Python3_EXECUTABLE} -I ${TOOLS}/mknesprobe.py ${NES_PROBE} ${NES_PROBE_EXTRA}
+        DEPENDS ${TOOLS}/mknesprobe.py)
+    target_sources(nes PRIVATE ${NES_PROBE})
+    target_include_directories(nes PRIVATE ${CMAKE_BINARY_DIR})
+    ap30_pack(pack_nes_bench main=nes)
+endif()
+
+# Game Gear. Both processor and sound are clocked on the cartridge timeline.
+set(GG_BENCH_FRAMES 0 CACHE STRING "Game Gear: benchmark SD cartridges for this many frames")
+set(SMSPLUS third_party/smsplus)
+add_library(ggcore STATIC gg/gg.c
+    ${SMSPLUS}/pio.c ${SMSPLUS}/render.c ${SMSPLUS}/tms.c ${SMSPLUS}/vdp.c
+    third_party/redcode-z80/Z80.c)
+target_include_directories(ggcore PUBLIC gg svc PRIVATE ${SMSPLUS} third_party/redcode-z80)
+target_compile_definitions(ggcore PRIVATE Z80_STATIC Z80_EXTERNAL_HEADER="z80_types.h")
+target_compile_options(ggcore PRIVATE -O3 -fno-strict-aliasing -w)
+if(EMU_COMPILER_LAUNCHER)
+    set_property(TARGET ggcore PROPERTY C_COMPILER_LAUNCHER "${EMU_COMPILER_LAUNCHER}")
+endif()
+ap30_app(gg apps/gg.ld apps/gg/main.c)
+target_link_libraries(gg PRIVATE ggcore game_menu svc c_nano gcc)
+set_source_files_properties(apps/gg/main.c PROPERTIES COMPILE_OPTIONS -O3)
+target_compile_definitions(gg PRIVATE STATE_TEST=$<BOOL:${AP30_STATE_TEST}> GG_BENCH_FRAMES=${GG_BENCH_FRAMES} BUILD_ID="${BUILD_ID}")
+if(GG_BENCH_FRAMES)
+    ap30_pack(pack_gg_bench main=gg)
+endif()
+
+ap30_pack(pack_player main=player btlog=btlog emu=emu nes=nes gg=gg libscan=libscan usbd=usbd diag=diag CODECS JP_FONT)
+if(EMU_BENCH)
+    ap30_pack(pack_emu_bench main=emu)
+endif()
 
 # The core B codec images and their pack (hifi/Makefile, echo-mini-newfw's rules)
 option(PLAYER_EQ "player: the equaliser in the sound path, core B's images built with it (hifi/eqo.c: proven on the PC; on by the user's word, 2026-11-22)" ON)

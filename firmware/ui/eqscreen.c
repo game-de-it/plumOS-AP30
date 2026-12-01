@@ -267,6 +267,7 @@ static void paint(lv_event_t *e)
     lv_point_precise_t pts[POINTS];
     lv_draw_line_dsc_t d;
     int w = pad_text_width(&ap30_font_20, eqs_name());
+    const uint32_t grid = ui_colours()->line;
 
     pad_text(layer, &ap30_font_20, P_TEXT, 0, NAME_Y, SCR_W, eqs_name(), LV_TEXT_ALIGN_CENTER);
     w = pad_text_width(&ap30_font_12, info_text);
@@ -278,10 +279,10 @@ static void paint(lv_event_t *e)
     }
     pad_text(layer, &ap30_font_12, editing ? P_TEXT : P_DIM, 0, INFO_Y, SCR_W, info_text, LV_TEXT_ALIGN_CENTER);
 
-    pad_fill(layer, G_X, G_MID - 12 * G_DB, G_W + 1, 1, P_BAR, 0);
-    pad_fill(layer, G_X, G_MID + 12 * G_DB, G_W + 1, 1, P_BAR, 0);
+    pad_fill(layer, G_X, G_MID - 12 * G_DB, G_W + 1, 1, grid, 0);
+    pad_fill(layer, G_X, G_MID + 12 * G_DB, G_W + 1, 1, grid, 0);
     for (unsigned i = 0; i < 3; i++) {
-        pad_fill(layer, G_X + x_of(ticks[i].hz), G_MID - 12 * G_DB, 1, 24 * G_DB + 1, P_BAR, 0);
+        pad_fill(layer, G_X + x_of(ticks[i].hz), G_MID - 12 * G_DB, 1, 24 * G_DB + 1, grid, 0);
         pad_text(layer, &ap30_font_12, P_DIM, G_X + x_of(ticks[i].hz) - 20, G_MID + 12 * G_DB + 2, 40, ticks[i].t, LV_TEXT_ALIGN_CENTER);
     }
     pad_fill(layer, G_X, G_MID, G_W + 1, 1, P_DIM, 0);
@@ -357,7 +358,7 @@ void eqs_show(void)
         return;
     }
     scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(ui_colours()->bg), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 

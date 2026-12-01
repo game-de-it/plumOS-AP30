@@ -2,6 +2,7 @@
  * SPDX-FileCopyrightText: 2026 alternateAP30firmware contributors */
 #include "btui.h"
 #include "pad.h"
+#include "theme.h"
 #include "app.h"
 #include "bt_link.h"
 #include "bt_store.h"
@@ -505,7 +506,7 @@ static void bt_paint(lv_layer_t *l)
     else
         pad_fit(name, sizeof name, nknown ? dev_name(&known[0]) : "No device yet", &ap30_font_20, PW - 96);
     pad_text(l, &ap30_font_20, busy || nknown ? P_TEXT : P_DIM, PX + 56, PAD_TOP + 18, PW - 96, name, LV_TEXT_ALIGN_LEFT);
-    pad_fill(l, PX + PW - 30, PAD_TOP + 10, 30, 30, focus == FOCUS_BUG ? P_ACCENT : P_TILE, 8);        /* the log */
+    pad_fill(l, PX + PW - 30, PAD_TOP + 10, 30, 30, focus == FOCUS_BUG ? UI_MARK : ui_colours()->row, 6); /* the log */
     pad_icon(l, PAD_I_BUG[0], PX + PW - 22, PAD_TOP + 25, focus == FOCUS_BUG ? P_ON_ACC : P_DIM);
     if (s->error != BT_OK && (s->state == BT_OFF || s->state == BT_IDLE || s->state == BT_CONNECTING))
         sub = bt_error_text(s->error);
@@ -518,14 +519,14 @@ static void bt_paint(lv_layer_t *l)
 
     for (uint32_t i = 0; i < n; i++) {          /* the things to do */
         int w = (PW - (int)(n - 1) * 6) / (int)n, x = PX + (int)i * (w + 6), here = focus == t[i];
-        pad_fill(l, x, TILE_Y, w, TILE_H, here ? P_ACCENT : P_TILE, 9);
+        pad_fill(l, x, TILE_Y, w, TILE_H, here ? UI_MARK : ui_colours()->row, 6);
         pad_text(l, &ap30_font_14, here ? P_ON_ACC : P_TEXT, x, TILE_Y + 10, w, tile_word(t[i]), LV_TEXT_ALIGN_CENTER);
     }
     if (s->state == BT_IDLE || s->state == BT_SCANNING)         /* the devices found */
         for (uint32_t r = 0; r < DEVS && dev_top + r < (uint32_t)ndevs(); r++) {
             int y = DEV_Y + (int)r * DEV_H, here = focus == R_FOUND + dev_top + r;
             if (here)
-                pad_fill(l, PX, y, PW, DEV_H - 1, P_ACCENT, 6);
+                pad_fill(l, PX, y, PW, DEV_H - 1, UI_MARK, 6);
             pad_fit(name, sizeof name, dev_name(dev_at(dev_top + r)), &ap30_font_12, PW - 20);
             pad_text(l, &ap30_font_12, here ? P_ON_ACC : P_TEXT, PX + 10, y + 1, PW - 20, name, LV_TEXT_ALIGN_LEFT);
         }

@@ -64,6 +64,7 @@ void pad_show(void);                                    /* the pages get the scr
 int pad_visible(void);
 const struct pad_page *pad_top(void);                   /* the page on top (0: none) */
 void pad_redraw(void);                                  /* the page on top changed */
+void pad_redraw_area(int x1, int y1, int x2, int y2);     /* a moving part of the current page */
 void pad_message(const char *text);                     /* in the bottom bar for a moment */
 /* The top bar: what plays ("" when nothing does), 1 playing or 2 paused; the battery */
 void pad_playing(const char *title, int state);

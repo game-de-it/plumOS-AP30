@@ -5,7 +5,7 @@
 # Origin: echo-mini-newfw@b979178:fw/tools/mkimg.py
 """Build an RKnanoFW image from a firmware ELF (docs/03-plan.md section 10.1).
 
-  mkimg.py fw.elf OUT.img [--date YYYY-MM-DD] [--model TEXT]
+  mkimg.py fw.elf OUT.img [--date YYYY-MM-DD] [--model TEXT] [--version MAJOR.MINOR.PATCH]
   mkimg.py shim.elf OUT.img --app main=app.elf [--app emu=emu.elf ...] [--pack codecs.bin]
 
 The first form makes an image the stock loader starts directly. The second makes a container
@@ -13,7 +13,7 @@ with the boot shim as stage entry 0 and applications the shim loads (firmware/bo
 after the stage, one directory sector ("3APK", found through header +0x1e0), then each
 application's load block, 512-aligned, with its CRC-32.
 
-  0x000    header: BCD date, "RKnanoFW" at 0x1f8, FwEnd at 0x1f4, the code stage at 0x6c
+  0x000    header: BCD date and version, "RKnanoFW" at 0x1f8, FwEnd at 0x1f4, code stage at 0x6c
   0x200    code stage: {base, 3, 3 x 8 words}, then at +0x200 the code. Entry 0: code at
            0x03050000 (text, then the load copy of .data), data at 0x03004000 (the same bytes,
            vector table first), BSS. Entries 1 and 2, also copied by the loader, are empty.
@@ -106,7 +106,10 @@ def app_blob(name, elf_path):
                 info=f"app {name}: {len(blob)} bytes at {lo:#010x}, vectors {vectors:#010x}, reset {reset:#010x}")
 
 
-def build(stage_elf, date, model, apps=(), codecs=b""):
+def build(stage_elf, date, model, apps=(), codecs=b"", jp_font=b"", *, version="0.0.0"):
+    components = version.split(".")
+    if len(components) != 3 or any(not (1 <= len(v) <= 4 and v.isascii() and v.isdecimal()) for v in components):
+        raise ValueError("version must be three decimal numbers of up to four digits each")
     part, info = stage_part(stage_elf)
     pos = (0x200 + len(part) + 511) & ~511
     pack = b""
@@ -129,6 +132,10 @@ def build(stage_elf, date, model, apps=(), codecs=b""):
     pos += (len(codecs) + 511) & ~511
     if codecs:
         infos.append(f"codec pack: {len(codecs)} bytes at {codecs_off:#x}")
+    font_off = pos
+    pos += (len(jp_font) + 511) & ~511
+    if jp_font:
+        infos.append(f"Japanese font: {len(jp_font)} bytes at {font_off:#x}")
     fw_end = (pos + 0x3FFF) & ~0x3FFF
     size = (fw_end + 0x104000) & ~0xFFFFF
 
@@ -137,6 +144,7 @@ def build(stage_elf, date, model, apps=(), codecs=b""):
 
     hdr = bytearray(0x200)
     struct.pack_into("<HBB", hdr, 0, bcd(date.year), bcd(date.day), bcd(date.month))
+    struct.pack_into("<3H", hdr, 4, *(bcd(v) for v in components))
     struct.pack_into("<I", hdr, 0x0C, 0x76543210)
     hdr[0x10:0x10 + 10] = b"AP30 altfw"
     m = model.encode()[:31]
@@ -148,6 +156,8 @@ def build(stage_elf, date, model, apps=(), codecs=b""):
         struct.pack_into("<2I", hdr, PACK_HDR_SLOT, dir_off, 512)
     if codecs:                                  # the core B codec pack: {1, offset, length}
         struct.pack_into("<3I", hdr, 0x148, 1, codecs_off, len(codecs))
+    if jp_font:
+        struct.pack_into("<2I", hdr, 0x158, font_off, len(jp_font))
     struct.pack_into("<I", hdr, 0x1F4, fw_end)
     hdr[0x1F8:0x200] = b"RKnanoFW"
 
@@ -157,6 +167,7 @@ def build(stage_elf, date, model, apps=(), codecs=b""):
     if apps:
         img[dir_off:dir_off + len(pack)] = pack
     img[codecs_off:codecs_off + len(codecs)] = codecs
+    img[font_off:font_off + len(jp_font)] = jp_font
     img[fw_end:fw_end + 0x200] = hdr
     img += struct.pack("<I", rknanofw.rkcrc32(bytes(img)))
     ap30flash.validate_image(bytes(img), ours=True)
@@ -165,7 +176,7 @@ def build(stage_elf, date, model, apps=(), codecs=b""):
 
 def main():
     a = sys.argv[1:]
-    opts = {"--date": None, "--model": "altfw", "--pack": None}
+    opts = {"--date": None, "--model": "altfw", "--pack": None, "--jp-font": None, "--version": "0.0.0"}
     apps, pos = [], []
     i = 0
     while i < len(a):
@@ -184,9 +195,12 @@ def main():
     date = datetime.date.fromisoformat(opts["--date"]) if opts["--date"] else datetime.date.today()
     try:
         codecs = Path(opts["--pack"]).read_bytes() if opts["--pack"] else b""
-        img, info = build(pos[0], date, opts["--model"], apps, codecs)
+        jp_font = Path(opts["--jp-font"]).read_bytes() if opts["--jp-font"] else b""
+        img, info = build(pos[0], date, opts["--model"], apps, codecs, jp_font, version=opts["--version"])
     except ap30flash.Refused as e:
         sys.exit(f"mkimg: the image breaks a rule: {e}")
+    except ValueError as e:
+        sys.exit(f"mkimg: {e}")
     Path(pos[1]).write_bytes(img)
     print(f"mkimg: {pos[1]}: {len(img)} bytes; {info}")
 

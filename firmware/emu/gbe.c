@@ -19,31 +19,96 @@ static struct minigb_apu_ctx apu;
 #define ENABLE_SOUND 1
 #define ENABLE_LCD 1
 struct gb_s;                    /* the header declares functions on it before it defines it */
+static uint8_t rom8(struct gb_s *g, uint_fast32_t address);
+static uint16_t rom16(struct gb_s *g, uint_fast32_t address);
+static uint32_t rom32(struct gb_s *g, uint_fast32_t address);
+static uint8_t gbe_fetch8(struct gb_s *g, uint16_t address);
+static uint16_t gbe_fetch16(struct gb_s *g, uint16_t address);
+#define WALNUT_FETCH8(g, address) gbe_fetch8(g, address)
+#define WALNUT_FETCH16(g, address) gbe_fetch16(g, address)
+#define WALNUT_ROM_READ(g, address) rom8(g, address)
+#define WALNUT_ROM_READ16(g, address) rom16(g, address)
+#define WALNUT_ROM_READ32(g, address) rom32(g, address)
 static void draw_line(struct gb_s *gb);
 #define WALNUT_GB_DRAW_LINE_HOOK draw_line
 #include "walnut_cgb.h"
 #include "gbline.h"
 
+#if GBE_PROFILE
+extern uint32_t timer24(void);
+uint32_t gbe_profile_ppu, gbe_profile_rgb, gbe_profile_lcd;
+static volatile unsigned profile_phase;
+static volatile uint16_t profile_pc[512], profile_count[512];
+#endif
+
 int gbe_fastline = 1;           /* 0: the core's own line drawing (comparison) */
 
 static void draw_line(struct gb_s *g)
 {
+#if GBE_PROFILE
+    uint32_t start = timer24();
+    profile_phase = 2;
+#endif
     if (gbe_fastline)
         gbline_draw(g);
     else
         __gb_draw_line_orig(g);
+#if GBE_PROFILE
+    gbe_profile_ppu += timer24() - start;
+    profile_phase = 1;
+#endif
 }
 
 static struct gb_s gb;
+#if GBE_PROFILE
+void gbe_profile_sample(void)
+{
+    if (profile_phase == 1) {
+        unsigned pc = gb.cpu_reg.pc.reg, bucket = pc >> 7;
+        profile_pc[bucket] = (uint16_t)pc;
+        profile_count[bucket]++;
+    }
+}
+
+unsigned gbe_profile_top(unsigned *pc)
+{
+    unsigned best = 0;
+    for (unsigned i = 1; i < 512; i++)
+        if (profile_count[i] > profile_count[best])
+            best = i;
+    *pc = profile_pc[best];
+    unsigned count = profile_count[best];
+    profile_count[best] = 0;
+    return count;
+}
+#endif
 static const struct gbe_host *host;
 static uint8_t sram[GBE_SRAM_MAX];
 static uint32_t sram_size;
 static int sram_dirty, failed;
 
 /* ---- the bank cache: bank 0 always in, the others least recently used out ---- */
-static uint8_t bank_mem[GBE_BANKS][0x4000];
+#ifndef GBE_HIGH_BANKS
+#define GBE_HIGH_BANKS 0
+#endif
+#define GBE_LOCAL_BANKS (GBE_BANKS - GBE_HIGH_BANKS)
+static uint8_t bank_mem[GBE_LOCAL_BANKS][0x4000];
+#if GBE_HIGH_BANKS
+extern uint8_t high_bank_mem[GBE_HIGH_BANKS][0x4000];
+#endif
+
+static uint8_t *bank_buffer(uint32_t slot)
+{
+#if GBE_HIGH_BANKS
+    if (slot >= GBE_LOCAL_BANKS)
+        return high_bank_mem[slot - GBE_LOCAL_BANKS];
+#endif
+    return bank_mem[slot];
+}
 static uint16_t bank_of[GBE_BANKS];             /* which bank a slot holds, 0xffff: none */
 static uint32_t bank_age[GBE_BANKS], age;
+static uint32_t recent_bank;
+static uint8_t *recent_data;
 static uint8_t slot_of[512];                    /* bank -> slot + 1, 0: not in */
 uint32_t gbe_bank_loads, gbe_bank_hits;
 int gbe_dualfetch = 1;           /* the core's faster two-opcode dispatch */
@@ -51,11 +116,16 @@ int gbe_dualfetch = 1;           /* the core's faster two-opcode dispatch */
 static const uint8_t *bank(uint32_t b)
 {
     b &= 511;
+    if (b == recent_bank) {
+        gbe_bank_hits++;
+        return recent_data;
+    }
     uint32_t s = slot_of[b];
     if (s) {
         bank_age[s - 1] = ++age;
         gbe_bank_hits++;
-        return bank_mem[s - 1];
+        recent_bank = b;
+        return recent_data = bank_buffer(s - 1);
     }
     uint32_t v = 1;                             /* slot 0 is bank 0's, never given away */
     for (uint32_t i = 2; i < GBE_BANKS; i++)
@@ -65,13 +135,15 @@ static const uint8_t *bank(uint32_t b)
         v = 0;
     if (bank_of[v] != 0xffff)
         slot_of[bank_of[v]] = 0;
-    if (host->rom_read(b << 14, bank_mem[v], 0x4000))
+    uint8_t *buf = bank_buffer(v);
+    if (host->rom_read(b << 14, buf, 0x4000))
         failed = 1;
     bank_of[v] = (uint16_t)b;
     slot_of[b] = (uint8_t)(v + 1);
     bank_age[v] = ++age;
     gbe_bank_loads++;
-    return bank_mem[v];
+    recent_bank = b;
+    return recent_data = buf;
 }
 
 static uint8_t rom8(struct gb_s *g, const uint_fast32_t a)
@@ -96,6 +168,41 @@ static uint32_t rom32(struct gb_s *g, const uint_fast32_t a)
         return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
     }
     return rom16(g, a) | (uint32_t)rom16(g, a + 2) << 16;
+}
+
+/* The player does not load a boot ROM. Normal instruction fetches can bypass
+ * the generic I/O dispatch, while boundary and RAM fetches retain that path. */
+static inline uint8_t gbe_fetch8(struct gb_s *g, uint16_t address)
+{
+    if (address < 0x4000) {
+        gbe_bank_hits++;
+        return bank_mem[0][address];
+    }
+    if (address < 0x8000 && (g->mbc != 1 || !g->cart_mode_select))
+        return bank(g->selected_rom_bank)[address & 0x3fff];
+    return __gb_read(g, address);
+}
+
+static inline uint16_t read_le16(const uint8_t *data)
+{
+#if defined(__ARM_FEATURE_UNALIGNED) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    uint16_t value;
+    __builtin_memcpy(&value, data, sizeof value);
+    return value;
+#else
+    return (uint16_t)(data[0] | data[1] << 8);
+#endif
+}
+
+static inline uint16_t gbe_fetch16(struct gb_s *g, uint16_t address)
+{
+    if (address < 0x3fff) {
+        gbe_bank_hits++;
+        return read_le16(bank_mem[0] + address);
+    }
+    if (address >= 0x4000 && address < 0x7fff)
+        return read_le16(bank(g->selected_rom_bank) + (address & 0x3fff));
+    return __gb_read16(g, address);
 }
 
 static uint8_t ram_read(struct gb_s *g, const uint_fast32_t a)
@@ -127,6 +234,9 @@ static void on_line(struct gb_s *g, const uint8_t *pixels, const uint_fast8_t y)
 {
     static const uint16_t grey[4] = { 0xe7da, 0x8e0e, 0x334a, 0x08c4 };     /* the old green tint */
     uint16_t px[GBE_W];
+#if GBE_PROFILE
+    uint32_t start = timer24();
+#endif
 
     if (g->cgb.cgbMode)
         for (int x = 0; x < GBE_W; x++)
@@ -134,7 +244,14 @@ static void on_line(struct gb_s *g, const uint8_t *pixels, const uint_fast8_t y)
     else
         for (int x = 0; x < GBE_W; x++)
             px[x] = grey[pixels[x] & 3];
+#if GBE_PROFILE
+    uint32_t ready = timer24();
+    gbe_profile_rgb += ready - start;
+#endif
     host->line(px, y);
+#if GBE_PROFILE
+    gbe_profile_lcd += timer24() - ready;
+#endif
 }
 
 int gbe_start(const struct gbe_host *h)
@@ -142,6 +259,7 @@ int gbe_start(const struct gbe_host *h)
     host = h;
     failed = 0;
     age = 0;
+    recent_bank = 512;
     gbe_bank_loads = gbe_bank_hits = 0;
     for (int i = 0; i < GBE_BANKS; i++) {
         bank_of[i] = 0xffff;
@@ -167,6 +285,16 @@ int gbe_start(const struct gbe_host *h)
     return 0;
 }
 
+int gbe_preload_rom(uint32_t bytes)
+{
+    if (!bytes || bytes > GBE_BANKS * 0x4000u)
+        return 0;
+    uint32_t count = (bytes + 0x3fffu) >> 14;
+    for (uint32_t b = 1; b < count && !failed; b++)
+        bank(b);
+    return failed ? -1 : (int)count;
+}
+
 void gbe_frame(uint8_t keys, int draw)
 {
     gb.direct.joypad = (uint8_t)~keys;          /* the core wants 0 = held */
@@ -174,10 +302,16 @@ void gbe_frame(uint8_t keys, int draw)
     void (*keep)(struct gb_s *, const uint8_t *, const uint_fast8_t) = gb.display.lcd_draw_line;
     if (!draw)                                  /* run the frame without its lines */
         gb.display.lcd_draw_line = 0;
+#if GBE_PROFILE
+    profile_phase = 1;
+#endif
     if (gbe_dualfetch)
         gb_run_frame_dualfetch(&gb);
     else
         gb_run_frame(&gb);
+#if GBE_PROFILE
+    profile_phase = 0;
+#endif
     gb.display.lcd_draw_line = keep;
 }
 
@@ -186,15 +320,20 @@ void gbe_frame(uint8_t keys, int draw)
  * samples. */
 static int32_t dc[2];                           /* the steady level, times 256 */
 
-void gbe_audio(int16_t *out)
+void gbe_audio_samples(int16_t *out, unsigned frames)
 {
-    minigb_apu_audio_callback(&apu, out);
-    for (int i = 0; i < GBE_AUDIO_FRAMES * 2; i++) {
+    minigb_apu_audio_callback(&apu, out, frames);
+    for (unsigned i = 0; i < frames * 2; i++) {
         int32_t *d = &dc[i & 1], v = out[i];
         *d += v - (*d >> 8);
         v -= *d >> 8;
         out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
+}
+
+void gbe_audio(int16_t *out)
+{
+    gbe_audio_samples(out, GBE_AUDIO_FRAMES);
 }
 
 const char *gbe_title(void)
@@ -278,6 +417,28 @@ int gbe_state_save(gbe_io write, void *ctx)
             return -1;
     }
     return write(ctx, &sum, sizeof sum) ? -1 : 0;
+}
+
+int gbe_state_check(gbe_io read, void *ctx)
+{
+    struct state_head h, mine;
+    struct state_part pt[4];
+    uint8_t chunk[512];
+    uint32_t sum = 2166136261u, stored;
+    int n = state_parts(pt);
+    state_head(&mine);
+    if (read(ctx, &h, sizeof h) || memcmp(&h, &mine, sizeof h))
+        return -1;
+    for (int i = 0; i < n; i++) {
+        for (uint32_t left = pt[i].n; left;) {
+            uint32_t size = left > sizeof chunk ? sizeof chunk : left;
+            if (read(ctx, chunk, size))
+                return -1;
+            sum = fnv(sum, chunk, size);
+            left -= size;
+        }
+    }
+    return read(ctx, &stored, sizeof stored) || sum != stored ? -1 : 0;
 }
 
 int gbe_state_load(gbe_io read, void *ctx)

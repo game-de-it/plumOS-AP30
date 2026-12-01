@@ -56,6 +56,8 @@ int settings_load(void)
         f.s.screen_off = 0;
     if (f.s.browse > 4)
         f.s.browse = 0;
+    if (f.s.theme >= THEME_COUNT)
+        f.s.theme = THEME_NIGHT;
     settings = saved = f.s;
     have_saved = 1;
     return 0;

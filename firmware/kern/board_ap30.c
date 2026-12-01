@@ -67,6 +67,7 @@ void soft_reset(int n, int on)
 
 /* ---- clocks and time ---- */
 uint32_t cpu_hz = 24000000;
+uint32_t clock_core_target_hz = 200000000;
 int clock_core_a_wait;          /* see clock_fast(): off, proven on the device 2026-11-20 */
 static volatile uint32_t ms_count;
 
@@ -103,7 +104,8 @@ int clock_fast(void)
     REG(CRU_PLL_CON1) = 0x80008000;
     REG(CRU_PLL_CON1) = 0x40004000;             /* PLL powered down while reprogrammed */
     REG(CRU_PLL_CON2) = 0x08000000;
-    REG(CRU_PLL_CON0) = 0xffff3064;             /* FBDIV 100, POSTDIV1 3 */
+    uint32_t pll = clock_core_target_hz == 250000000 ? 500000000u : 400000000u;
+    REG(CRU_PLL_CON0) = 0xffff3000 | (pll / 4000000);  /* FBDIV 100 or 125, POSTDIV1 3 */
     REG(CRU_PLL_CON1) = 0x11ff1042;             /* REFDIV 2, POSTDIV2 1, integer mode */
     REG(CRU_PLL_CON2) = 0x08000000;
     REG(CRU_PLL_CON1) = 0x40000000;             /* power up */
@@ -127,7 +129,7 @@ int clock_fast(void)
         if (REG(CRU_MODE_CON) & 1)
             break;
     }
-    cpu_hz = ((REG(CRU_MODE_CON) & 1) ? 400000000u : 24000000u) / ((REG(CRU_CLKSEL0) & 7) + 1);
+    cpu_hz = ((REG(CRU_MODE_CON) & 1) ? pll : 24000000u) / ((REG(CRU_CLKSEL0) & 7) + 1);
     return cpu_hz > 24000000u;
 }
 

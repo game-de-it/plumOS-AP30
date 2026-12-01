@@ -334,6 +334,9 @@ int main(void)
     (void)back;
     dlog("player: first screen %u ms after the storage was ready, %u ms after power-on", millis() - t0, millis());
 #ifdef PLAYER_KEYS                              /* tests: the screens driven by a script of keys */
+    char previous_page[160] = {0};
+    uint32_t observed_at = 0;
+    int was_np = 0, was_state = 0;
     if (!back) {                                /* (once: not again when another application comes back) */
         lv_port_script = PLAYER_KEYS;
         dlog("keys: script '%s'", PLAYER_KEYS);
@@ -487,7 +490,19 @@ int main(void)
         }
 #ifdef PLAYER_KEYS
         {
-            static int was_np, was_state;
+            if (millis() - observed_at >= 25) {
+                char page[sizeof previous_page];
+                const struct pad_page *current = pad_top();
+                observed_at = millis();
+                unsigned n = (unsigned)lv_snprintf(page, sizeof page, "pad %s%s | ",
+                                                   current ? current->name : "none", pad_visible() ? "" : " (hidden)");
+                if (current && current->describe && n < sizeof page)
+                    current->describe(page + n, sizeof page - n);
+                if (strcmp(previous_page, page)) {
+                    strcpy(previous_page, page);
+                    dlog("keys: %s", page);
+                }
+            }
             struct play_info ki;
             play_get(&ki);
             if (np_visible() != was_np || ki.state != was_state) {
@@ -501,6 +516,10 @@ int main(void)
 #endif
         wdt_kick();
     }
+#ifdef PLAYER_KEYS
+    dlog("keys: %s; LCD updates %u, DMA failures %u", lv_port_script ? "script unfinished" : "script complete",
+         lv_port_flush_count, lcd_dma.fails);
+#endif
     dlog("player: resume saved at the end: %d; screen off after %s", resume_save(), screen_timeout_name());
     play_stop();
     lv_mem_monitor_t mon;

@@ -20,6 +20,7 @@ build build/host "error|warning"
 ./build/host/ap30-eqotest
 ./build/host/ap30-scaletest
 ./build/host/ap30-linetest 100000 1
+./build/host/ap30-ggcolortest
 (cd tools && uv run --extra test pytest -q)
 cmake -S firmware --preset fw >/dev/null
 build build/fw "error|undefined|reach"

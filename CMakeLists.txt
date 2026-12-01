@@ -181,7 +181,7 @@ add_library(ui_fonts STATIC ${UI_FONT_SRC})
 target_link_libraries(ui_fonts PUBLIC tp_lvgl)
 
 add_executable(ap30-sim ${FW}/platform/host/sim.c ${FW}/ui/lv_port.c ${FW}/ui/vlist.c
-    ${FW}/ui/app.c ${FW}/ui/pad.c ${FW}/ui/home.c ${FW}/ui/music.c ${FW}/ui/setpage.c ${FW}/ui/btui.c ${FW}/ui/eqscreen.c ${FW}/ui/files.c ${FW}/ui/nowplay.c ${FW}/ui/art.c ${FW}/ui/status.c ${FW}/ui/screen.c ${FW}/kern/keyladder.c ${FW}/kern/bezel.c)
+    ${FW}/ui/app.c ${FW}/ui/pad.c ${FW}/ui/home.c ${FW}/ui/music.c ${FW}/ui/setpage.c ${FW}/ui/btui.c ${FW}/ui/eqscreen.c ${FW}/ui/files.c ${FW}/ui/nowplay.c ${FW}/ui/art.c ${FW}/ui/status.c ${FW}/ui/screen.c ${FW}/ui/theme.c ${FW}/ui/theme_data.c ${FW}/kern/keyladder.c ${FW}/kern/bezel.c)
 target_include_directories(ap30-sim PRIVATE ${FW}/kern ${FW}/ui ${FW}/boot)
 target_compile_options(ap30-sim PRIVATE -Wall -Wextra -Werror -Wshadow)
 target_link_libraries(ap30-sim PRIVATE tp_lvgl ui_fonts svc)
@@ -205,3 +205,12 @@ add_executable(ap30-gb ${FW}/platform/host/gbtool.c ${FW}/emu/gbe.c)
 target_include_directories(ap30-gb PRIVATE ${FW}/emu)
 target_include_directories(ap30-gb SYSTEM PRIVATE ${FW}/third_party/walnut-cgb ${FW}/third_party/minigb_apu)
 target_compile_options(ap30-gb PRIVATE -O2 -w)
+
+# Game Gear CRAM colors as delivered to the LCD renderer.
+set(SMSPLUS ${FW}/third_party/smsplus)
+set(REDCODE_Z80 ${FW}/third_party/redcode-z80)
+add_executable(ap30-ggcolortest ${FW}/platform/host/ggcolortest.c ${FW}/gg/gg.c ${FW}/svc/state_stream.c
+    ${SMSPLUS}/pio.c ${SMSPLUS}/render.c ${SMSPLUS}/tms.c ${SMSPLUS}/vdp.c ${REDCODE_Z80}/Z80.c)
+target_include_directories(ap30-ggcolortest PRIVATE ${FW}/gg ${FW}/svc ${SMSPLUS} ${REDCODE_Z80})
+target_compile_definitions(ap30-ggcolortest PRIVATE Z80_STATIC Z80_EXTERNAL_HEADER="z80_types.h")
+target_compile_options(ap30-ggcolortest PRIVATE -O2 -fno-strict-aliasing)

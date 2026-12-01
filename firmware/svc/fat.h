@@ -69,7 +69,7 @@ int32_t fat_free(int v, void *buf, uint32_t bytes, void (*yield)(void));
  * FAT_NAME_MAX - 1 bytes on a character boundary), or the 8.3 name when there is none; '.', '..',
  * the volume label, hidden or system entries and names starting with '.' are left out.
  * cluster 0 = the root. fn returns non-zero to stop. Returns 0, or < 0 on a read error. */
-#define FAT_NAME_MAX 128
+#define FAT_NAME_MAX (255 * 3 + 1) /* 255 UTF-16 code units */
 #define FAT_ATTR_DIR 0x10
 struct fat_dirent {
     char name[FAT_NAME_MAX];

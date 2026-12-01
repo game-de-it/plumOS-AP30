@@ -46,7 +46,9 @@ void app_play(const uint32_t *ids, uint32_t n, uint32_t at);    /* starts it and
 uint32_t app_lib_section(int list, uint32_t param, uint32_t i);  /* the initial an item is sorted under */
 uint32_t app_song_count(void);
 const char *app_browse_name(void);      /* how the music is browsed (a setting): "Artists", ... */
+int app_browse_by_directory(void);
 void app_open_browse(void);
+void app_open_directory(void);
 void app_open_favourites(void);
 void app_open_bluetooth(void);
 void app_open_games(void);

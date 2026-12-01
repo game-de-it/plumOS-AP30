@@ -53,6 +53,7 @@ void clk_gate(int n, int on);
 void soft_reset(int n, int on);
 
 extern uint32_t cpu_hz;
+extern uint32_t clock_core_target_hz;  /* 200 MHz by default; the emulator can select 250 MHz */
 extern int clock_core_a_wait;   /* set to 1 before clock_fast() for one more response cycle of core A's
                                  * RAMs at 200 MHz (slower; the default is without) */
 void clock_crystal(void);       /* core and buses on the 24 MHz crystal, dividers at 1 */

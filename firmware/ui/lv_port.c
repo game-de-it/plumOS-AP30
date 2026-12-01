@@ -55,8 +55,11 @@ static uint32_t key_code(int k)
     return 0;
 }
 
-/* Keys by script (tests on the device, where nobody presses them): one letter a key, U D L R
- * A B, S Start, E Select, held 60 ms and released 140 ms; '.' waits 200 ms */
+/* Keys by script (tests): U D L R A B, S Start, E Select, '.' waits one interval.
+ * A key is held for the first 30% of its interval. */
+#ifndef LV_PORT_SCRIPT_STEP_MS
+#define LV_PORT_SCRIPT_STEP_MS 200u
+#endif
 const char *lv_port_script;
 
 static int script_key(void)
@@ -67,14 +70,14 @@ static int script_key(void)
         started = 1;
         t0 = millis();
     }
-    uint32_t at = millis() - t0, i = at / 200;
+    uint32_t at = millis() - t0, i = at / LV_PORT_SCRIPT_STEP_MS;
     const char *p = lv_port_script;
     for (uint32_t k = 0; k < i; k++)
         if (!*p++) {
             lv_port_script = 0;                 /* done: the real keys again */
             return KEY_NONE;
         }
-    if (at % 200 >= 60)
+    if (at % LV_PORT_SCRIPT_STEP_MS >= LV_PORT_SCRIPT_STEP_MS * 3 / 10)
         return KEY_NONE;
     switch (*p) {
     case 'U': return KEY_UP;

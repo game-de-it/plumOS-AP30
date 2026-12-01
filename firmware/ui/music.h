@@ -5,5 +5,6 @@
 #define UI_MUSIC_H
 
 void music_open_artists(void);
+void music_open_menu(void);
 
 #endif

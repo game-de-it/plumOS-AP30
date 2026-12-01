@@ -398,7 +398,7 @@ static void on_file(const char *name, int game)
     if (game && app_launch) {                   /* (Bluetooth stays on: the module keeps its link by itself,
                                                  * the game's sound goes there, and the player takes the
                                                  * link back as it is when the game is left) */
-        app_launch("emu", name);
+        app_launch(game == FILES_GAME_NES ? "nes" : game == FILES_GAME_GG ? "gg" : "emu", name);
     }
     else if (game)
         vl_message("Games run on the device only");
@@ -503,6 +503,17 @@ const char *app_browse_name(void)
     return browse_names[settings.browse % BROWSES];
 }
 
+int app_browse_by_directory(void)
+{
+    return settings.browse % BROWSES == BROWSE_FOLDERS;
+}
+
+void app_open_directory(void)
+{
+    vl_focus();
+    files_open_music();
+}
+
 /* One of the lists that are still ui/vlist.c's, from a page: entry 'entry' of the old home list */
 static void open_list(uint32_t entry)
 {
@@ -514,8 +525,10 @@ static void open_list(uint32_t entry)
 
 void app_open_browse(void)
 {
-    static const uint8_t entry[BROWSES] = { 0, 1, 2, 3, 6 };
-    if (!have_library && settings.browse % BROWSES != BROWSE_FOLDERS)
+    static const uint8_t entry[BROWSE_FOLDERS] = { 0, 1, 2, 3 };
+    if (app_browse_by_directory())
+        app_open_directory();
+    else if (!have_library)
         app_say("No library: build it in Settings");
     else if (settings.browse % BROWSES == BROWSE_ARTISTS)
         music_open_artists();

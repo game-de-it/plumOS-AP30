@@ -47,5 +47,6 @@ int dlog_chain(void);                   /* the same, for the application started
 void dlog_resume(void);                 /* takes it up */
 int dlog_flush(void);                   /* 0 = written and read back */
 const char *dlog_text(unsigned *len);
+void dlog_truncate(unsigned len); /* discard text appended after a checkpoint */
 
 #endif
